@@ -92,6 +92,16 @@ def test_download_restarts_when_server_ignores_range(tmp_path, no_sleep):
     assert out.read_bytes() == PAYLOAD
 
 
+def test_download_trusts_the_server_when_the_file_changed_online(tmp_path, no_sleep):
+    # Muse remembers a size, but the file was re-uploaded since: the server's size wins.
+    srv = FlakyFileServer(drops=1)
+    try:
+        out = download(srv.url(), tmp_path / "m.gguf", expected_size=len(PAYLOAD) + 123)
+    finally:
+        srv.close()
+    assert out.read_bytes() == PAYLOAD
+
+
 def test_download_skips_existing_file_and_reports_missing(tmp_path, no_sleep):
     done = tmp_path / "done.bin"
     done.write_bytes(b"x")
@@ -140,13 +150,18 @@ def test_vendor_detection():
 def test_recommendations_by_vram():
     assert catalog.recommend(0, "cpu").key == "small"
     assert catalog.recommend(24, "cpu").key == "small"
-    assert catalog.recommend(8, "cuda").key == "small"
+    assert catalog.recommend(6, "cuda").key == "small"
+    assert catalog.recommend(8, "cuda").key == "medium_lite"
     assert catalog.recommend(12, "cuda").key == "medium"
     assert catalog.recommend(16, "vulkan").key == "large"
     assert catalog.recommend(24, "cuda").key == "xl"
     for m in catalog.CATALOG:
         assert m.url.startswith("https://huggingface.co/") and m.file.endswith(".gguf")
-        assert m.hf_base and m.context >= 8192
+        assert m.context >= 8192 and m.size_bytes > 1024**3  # real sizes, checked on Hugging Face
+    trainable = [m.key for m in catalog.CATALOG if m.hf_base]
+    assert trainable == ["small", "medium_lite", "medium", "large"]  # as training/README.md promises
+    sizes = [m.size_bytes for m in catalog.CATALOG]
+    assert sizes == sorted(sizes) and [m.min_vram_gb for m in catalog.CATALOG] == sorted(m.min_vram_gb for m in catalog.CATALOG)
 
 
 # ----------------------------------------------------------------------------- koboldcpp

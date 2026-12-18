@@ -283,6 +283,41 @@ def test_only_replies_are_learned(encoder):
     assert "Card" not in learned and "Who are you" not in learned and "user" not in learned
 
 
+# Like Mistral Nemo's real template: the system message only shows up with the LAST user message.
+NEMO_LIKE = (
+    "{%- if messages[0]['role'] == 'system' %}{%- set system_message = messages[0]['content'] %}"
+    "{%- set loop_messages = messages[1:] %}{%- else %}{%- set loop_messages = messages %}{%- endif %}"
+    "{{- bos_token }}{%- for message in loop_messages %}{%- if message['role'] == 'user' %}"
+    "{%- if loop.last and system_message is defined %}"
+    "{{- '[INST]' + system_message + '\\n\\n' + message['content'] + '[/INST]' }}"
+    "{%- else %}{{- '[INST]' + message['content'] + '[/INST]' }}{%- endif %}"
+    "{%- elif message['role'] == 'assistant' %}{{- message['content'] + eos_token }}{%- endif %}{%- endfor %}"
+)
+
+
+def test_templates_that_hide_the_system_message_still_get_the_card(tiny_model, encoder):
+    from transformers import AutoTokenizer
+
+    import train
+
+    assert not encoder.fold_system  # ChatML shows the system message as it is
+    tok = AutoTokenizer.from_pretrained(tiny_model)
+    tok.chat_template = NEMO_LIKE
+    nemo = train.ChatEncoder(tok)
+    assert nemo.fold_system
+    messages = [{"role": "system", "content": "Card text."}, {"role": "user", "content": "Hi there."},
+                {"role": "assistant", "content": "Hello, traveller."}, {"role": "user", "content": "Who are you?"},
+                {"role": "assistant", "content": "Nobody you know."}]
+    assert nemo.render(messages).startswith("<s>[INST]Card text.\n\nHi there.[/INST]Hello, traveller.<|im_end|>")
+    ids, labels = nemo.encode(messages, [2, 4])
+    learned = tok.decode([t for t in labels if t != -100])
+    assert "Hello, traveller." in learned and "Nobody you know." in learned
+    assert "Card" not in learned and "Who are you" not in learned
+    pieces = train.windows(nemo, {"messages": messages, "targets": [2, 4], "reminder": "Stay."}, max_len=60)
+    for start, (ids, _) in pieces:  # every piece of a long chat starts with the card
+        assert tok.decode(ids).startswith("<s>[INST]Card text.\n\n")
+
+
 def test_long_chats_are_split_so_every_reply_is_learned_once(encoder):
     import train
 

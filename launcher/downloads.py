@@ -118,7 +118,10 @@ def download(
                 status = getattr(resp, "status", 200)
                 if have and status != 206:
                     have = 0  # the server ignored our resume request: start over
-                total = _total_from_headers(status, resp.headers, have) or expected_size
+                # The server's own size wins: if a file was re-uploaded since Muse was made, the
+                # size Muse remembers is out of date, and the download is still fine.
+                reported = _total_from_headers(status, resp.headers, have)
+                total = reported or expected_size
                 if total:
                     free = shutil.disk_usage(dest.parent).free
                     if total - have > free - 256 * 1024 * 1024:
@@ -138,11 +141,11 @@ def download(
             size = part.stat().st_size
             if total and size < total:
                 raise ConnectionError(f"connection closed early ({human_size(size)} of {human_size(total)})")
-            if expected_size and size != expected_size:
+            if total and size != total:
                 part.unlink(missing_ok=True)
                 raise DownloadError(
-                    f"{dest.name} came out the wrong size ({size} bytes, expected {expected_size}). "
-                    "The file may have changed online; run Muse again to retry."
+                    f"{dest.name} came out the wrong size ({size} bytes, expected {total}). "
+                    "Run Muse again to download it fresh."
                 )
             os.replace(part, dest)
             return dest

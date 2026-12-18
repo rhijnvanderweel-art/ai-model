@@ -14,10 +14,14 @@ humour and emotional depth.
 | Model you run in Muse | What gets trained (downloaded once) | Graphics card memory |
 |---|---|---|
 | Small (8B) | `Sao10K/L3-8B-Stheno-v3.2` | about 10 GB |
-| Medium (12B) | `inflatebot/MN-12B-Mag-Mell-R1` | 12 to 16 GB |
-| Large (24B) | `TheDrummer/Cydonia-24B-v4.1` | 20 to 24 GB |
+| Medium or Medium compact (12B) | `TheDrummer/Rocinante-X-12B-v1` | 12 to 16 GB |
+| Large (24B) | `TheDrummer/Cydonia-24B-v4.3` | 20 to 24 GB |
 
 The original model is a big download (16 to 48 GB) the first time.
+
+The XL model (Artemis 31B, a Gemma 4 model) can't be trained with this kit yet. With a
+24 GB card you can switch Muse to the Large model (`python start.py --choose-model`) and
+train that one instead.
 
 ## Step 0: collect good chats
 

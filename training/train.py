@@ -65,9 +65,36 @@ class ChatEncoder:
         if not tokenizer.is_fast:
             sys.exit("This model has no fast tokenizer (tokenizer.json); I can't line up replies with tokens.")
         self.tok = tokenizer
+        self.fold_system = self._loses_system()
+
+    def _apply(self, messages: list[dict], generation_prompt: bool = False) -> str:
+        return self.tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=generation_prompt)
+
+    def _loses_system(self) -> bool:
+        """Some templates (Mistral Nemo's, for one) only show the system message together with
+        the LAST user message, so a chat that ends on a reply - every training example - would
+        lose the character card. Others refuse a system message altogether."""
+        probe = [{"role": "system", "content": "MUSESYSTEM"}, {"role": "user", "content": "Q"},
+                 {"role": "assistant", "content": "A"}]
+        try:
+            return "MUSESYSTEM" not in self._apply(probe)
+        except Exception:
+            return True
+
+    def prepare(self, messages: list[dict]) -> list[dict]:
+        """For those templates, the system text goes at the top of the first user message instead,
+        which is close to how KoboldCpp shows it to the model when you chat."""
+        if not (self.fold_system and messages and messages[0]["role"] == "system"):
+            return messages
+        system, rest = messages[0]["content"], [dict(m) for m in messages[1:]]
+        if rest and rest[0]["role"] == "user":
+            rest[0]["content"] = f"{system}\n\n{rest[0]['content']}"
+        else:
+            rest.insert(0, {"role": "user", "content": system})
+        return rest
 
     def render(self, messages: list[dict], generation_prompt: bool = False) -> str:
-        return self.tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=generation_prompt)
+        return self._apply(self.prepare(messages), generation_prompt)
 
     def _end_marker(self) -> str:
         """What the template writes after a reply (e.g. <|eot_id|>), found with a probe."""
@@ -396,7 +423,7 @@ def main(argv: list[str] | None = None) -> int:
     args.base_model = args.base_model or default_base_model()
     if not args.base_model:
         sys.exit("Which model should I train? Your settings.json has no original model for the current one\n"
-                 "(custom models don't). Pass it, e.g.  --base-model inflatebot/MN-12B-Mag-Mell-R1")
+                 "(custom models and the XL model don't). Pass it, e.g.  --base-model TheDrummer/Cydonia-24B-v4.3")
     examples = [] if args.dpo_only else load_jsonl(Path(args.data))
     pref_rows = load_jsonl(Path(args.prefs)) if (args.dpo or args.dpo_only) else []
     if not examples and not pref_rows:

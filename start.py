@@ -377,6 +377,10 @@ def main(argv: list[str] | None = None) -> int:
         engine = Engine(runtime, ROOT, log=say)
         server, engine_port = start_engine(engine, runtime["server"]["host"], int(runtime["server"]["port"]))
         local_url = f"http://127.0.0.1:{engine_port}"
+        wanted_port = int(runtime["server"]["port"])
+        if engine_port != wanted_port and tunnel_on and runtime["server"].get("cloudflare_tunnel_token"):
+            say(yellow(f"  Port {wanted_port} is busy, so Muse is on port {engine_port}, but your permanent link points"
+                       f" to {wanted_port}. Close the program using that port and start Muse again."))
         books = [b.name for b in engine.lore.books]
         if books:
             say(f"  Lorebooks loaded: {', '.join(books)}")

@@ -1,1 +1,245 @@
-# ai-model
+# Muse: your own roleplay AI for Janitor AI
+
+Muse turns your PC into a private roleplay AI that plugs straight into Janitor AI. Double-click
+one file and Muse:
+
+1. looks at your graphics card and picks the best roleplay model it can run,
+2. downloads everything it needs (only the first time),
+3. starts the model and gives you the three things Janitor AI asks for:
+   a **model name**, a **proxy URL** and an **API key**.
+
+On top of the model, Muse adds its own roleplay engine. Characters stay in character, show
+emotion through what they do (not just what they say), remember the canon of their show, and
+talk like people instead of assistants.
+
+> **Honest note: what "your own AI" means here**
+>
+> Muse doesn't train a brand-new AI from scratch. That takes thousands of top-end GPUs and
+> months of work, far beyond any home PC. Instead, Muse runs the best **open roleplay models**
+> the community has fine-tuned, on *your* PC, and wraps them in a roleplay engine made for
+> Janitor AI.
+>
+> - **Show knowledge** comes from two places: what the model learned in training (big shows,
+>   anime, games and books are usually well known, and bigger models know more), and
+>   **lorebooks**, which give it the exact canon of any show you like (see below).
+> - **Your own fine-tune** is possible too, later: Muse can save your chats, and
+>   [`training/`](training/README.md) teaches the model to write more like the replies you
+>   loved. That part needs an NVIDIA graphics card.
+
+---
+
+## What you need
+
+- A **Windows PC** (Mac and Linux work too), ideally with a graphics card that has 6 GB of
+  video memory (VRAM) or more. Not sure how much you have? Task Manager > Performance > GPU >
+  "Dedicated GPU memory".
+- **Python** (free): get it from [python.org/downloads](https://www.python.org/downloads/).
+  While installing, **tick "Add python.exe to PATH"** at the bottom of the first screen.
+- **Disk space**: 5 to 17 GB for the model, plus about 1 GB for the programs.
+- An internet connection (Janitor AI reaches your PC through a free, secure Cloudflare link).
+
+Muse suggests a model for your card. You can always pick another one.
+
+| Your graphics card | Model Muse suggests | Download | Chat memory in Janitor |
+|---|---|---|---|
+| None, or 4-6 GB | Stheno 8B (Llama 3) | 4.6 GB | about 4,000 tokens |
+| 8 GB | Rocinante-X 12B, compact | 5.3 GB | about 8,500 tokens |
+| 10-12 GB | Rocinante-X 12B (Mistral Nemo) | 7.0 GB | about 12,500 tokens |
+| 16 GB | Cydonia 24B v4.3 (Mistral Small) | 11.9 GB | about 12,500 tokens |
+| 24 GB or more | Artemis 31B v1.2 (Gemma 4) | 16.0 GB | about 12,500 tokens |
+
+Bigger models know more about shows and play characters with more nuance. "Chat memory" is
+how much of the conversation (plus the character card) the model can see at once:
+roughly 1,000 tokens is 750 words. Without a graphics card everything still works, it's
+just slow (think a minute per reply instead of seconds).
+
+---
+
+## Start Muse
+
+**Windows:** double-click **`START.bat`**.
+**Mac / Linux:** open a terminal in the Muse folder and run `./start.sh`.
+
+The first time:
+
+1. Muse shows your graphics card and the models. Press **Enter** to take the recommended one.
+2. It downloads KoboldCpp (the program that runs the model), the model itself, and
+   cloudflared (for the link). This can take a while. If it gets interrupted, just start
+   Muse again: downloads continue where they stopped.
+3. A green box appears:
+
+```
+==========================================================================
+  MUSE IS READY  -  paste these three into Janitor AI
+==========================================================================
+    Model name ..... muse
+    Proxy URL ...... https://something-random.trycloudflare.com/v1/chat/completions
+    API Key ........ muse-AbC123...
+```
+
+**Keep this window open while you roleplay.** Each reply shows up in it, so you can see Muse
+working. Close it (or press Ctrl+C) to stop.
+
+The same details are saved in `YOUR_JANITOR_SETTINGS.txt` in the Muse folder.
+
+## Connect Janitor AI
+
+1. Open a chat with any character on Janitor AI.
+2. Open the menu (top right) > **API Settings** > **Proxy** > **Add Configuration**.
+3. Give it a name (for example "Muse") and paste in:
+   - **Model name:** `muse`
+   - **Proxy URL:** the address from the green box (it ends in `/v1/chat/completions`)
+   - **API Key:** the key from the green box
+4. Leave the **custom prompt empty**: Muse adds its own roleplay instructions.
+5. Save, and refresh the page.
+6. In **Generation Settings**: Temperature **0.9**, Max new tokens **0** (Muse picks a good
+   length), Context size: **the number shown in the green box**.
+
+Say hi to your character. 🎭
+
+**The Proxy URL changes every time you start Muse**, so paste the new one into Janitor AI
+each time. The API key stays the same. Want a link that never changes? See
+[Permanent link](#permanent-link-optional).
+
+---
+
+## Make it know your show: lorebooks
+
+A lorebook is a list of canon facts (characters, places, relationships, events), each with a
+few keywords. When a keyword comes up in the chat, Muse slips that fact to the model as a
+"canon note" right when it matters, so names, history and relationships come out right.
+
+**Make one from a fan wiki in two minutes:**
+
+1. Double-click **`IMPORT_WIKI.bat`**.
+2. Paste the address of the show's wiki, for example `https://strangerthings.fandom.com`.
+3. Choose what to import: a category such as `Main characters`, or a list of page names.
+
+Muse reads the pages through the wiki's official API and writes a lorebook to
+`lorebooks/<wiki name>.json`. It works with Fandom, wiki.gg, Wikipedia and other MediaWiki
+sites. Muse picks up new or changed lorebooks by itself, without a restart.
+
+**Already have a lorebook?** SillyTavern World Info, chub.ai character books and NovelAI
+lorebooks work too: drop the `.json` file into the `lorebooks` folder.
+
+**When is a lorebook used?** Automatically, as soon as the character card or the recent chat
+mentions two different things from it (say "Hawkins" and "Eleven"), so your Stranger Things
+lorebook stays quiet in a Naruto chat. You can also give it `"activation_keys"`, or make it
+`"always_active": true`. `lorebooks/example-sherlock-holmes.json` shows the format if you
+want to write one by hand.
+
+---
+
+## Make it yours
+
+These files are plain text. Open them with Notepad; changes apply from the next message.
+
+| File | What it does |
+|---|---|
+| `prompts/director.md` | Muse's roleplay instructions: how characters think, feel and talk. |
+| `prompts/reminder.md` | A short reminder sent with every message, to keep long chats on track. |
+| `prompts/banned_phrases.txt` | Clichés the model may never write ("a shiver ran down her spine"...). Add your own pet peeves. |
+| `settings.json` | Everything else: reply length, samplers, lorebook budget, saving chats for training. Restart Muse after changing it. |
+
+Handy start options (add them after `START.bat` in a terminal, or after `./start.sh`):
+
+| Option | What it does |
+|---|---|
+| `--choose-model` | Pick a different model. |
+| `--model FILE_OR_LINK` | Use a `.gguf` model you already have, or a download link to one. |
+| `--new-key` | Make a new API key (the old one stops working). |
+| `--no-tunnel` | No public link, only `http://127.0.0.1:5050` (for SillyTavern and other apps on this PC). |
+| `--backend-url URL` | Use LM Studio, Ollama or another server you already run, instead of KoboldCpp. |
+| `--check` | Show what Muse would do, without downloading or starting anything. |
+
+## Train it on your taste (optional)
+
+Once you've roleplayed a while, Muse can learn from your chats: the replies you kept, the
+ones you swiped away, and the ones you edited. The guide is in
+[`training/README.md`](training/README.md). It needs an NVIDIA graphics card and some
+patience, and it teaches style and taste. (For facts, use lorebooks.)
+
+---
+
+## Permanent link (optional)
+
+The free quick link changes every start. For a fixed address you need a free Cloudflare
+account and a domain name that uses Cloudflare.
+
+1. In the Cloudflare dashboard, go to **Zero Trust** > **Networks** > **Tunnels** >
+   **Create a tunnel** > **Cloudflared**, and give it a name.
+2. Cloudflare shows an install command with a long **token** after `--token`. Copy only that
+   token (you don't need to install anything).
+3. Add a **public hostname**, for example `rp.yourdomain.com`, with service type **HTTP**
+   and URL **`localhost:5050`**.
+4. In `settings.json`, under `"server"`, fill in:
+   ```json
+   "cloudflare_tunnel_token": "the token you copied",
+   "public_url": "https://rp.yourdomain.com"
+   ```
+5. Restart Muse. Your Proxy URL is now always `https://rp.yourdomain.com/v1/chat/completions`.
+
+Keep the token private: it controls your tunnel.
+
+---
+
+## Troubleshooting
+
+- **"Muse needs Python"**: install Python from python.org and tick "Add python.exe to
+  PATH", then double-click `START.bat` again.
+- **Replies are slow**: the model may be too big for your graphics card, so part of it runs
+  on the processor. Close games and other heavy programs, or run
+  `START.bat --choose-model` and pick a smaller model.
+- **Janitor AI shows a network error**: is the Muse window still open? Did you paste the
+  *new* Proxy URL after restarting Muse? It must end in `/v1/chat/completions`.
+- **"Wrong or missing API key"**: copy the key again from `YOUR_JANITOR_SETTINGS.txt`.
+- **KoboldCpp stops right away with "illegal instruction"**: your processor is older. In
+  `settings.json`, set `"old_cpu": true` under `"backend"`.
+- **Your antivirus removes `koboldcpp.exe` or `cloudflared.exe`**: both are open-source
+  programs that Muse downloads from their official GitHub pages, and both are known false
+  alarms. Allow the `bin` folder inside the Muse folder.
+- **Something else**: the logs are in the `logs` folder (`koboldcpp.log`,
+  `cloudflared.log`). The Muse window usually tells you what went wrong and what to try.
+
+## Privacy
+
+- The model runs on **your** PC. No AI company reads your roleplays. Janitor AI still sees
+  your chats (it's their website), and messages travel encrypted (https) through Cloudflare's
+  tunnel to your PC.
+- The **API key** keeps strangers from using your PC through the link. Don't share it; if it
+  ever leaks, start Muse with `--new-key`.
+- Muse saves chats **only** if you switch on `save_chats_for_training` in `settings.json`,
+  and then only on your PC, in `data/chats`.
+- `settings.json` (with your key), your chats and the downloads are never uploaded to
+  GitHub: `.gitignore` excludes them.
+
+## How it works
+
+```
+Janitor AI --https--> Cloudflare tunnel --> Muse on your PC (127.0.0.1:5050) --> KoboldCpp --> the model
+                                            checks the API key,
+                                            adds the director, canon notes and reminder,
+                                            sets the samplers and phrase bans,
+                                            streams the reply back
+```
+
+| Folder | What's inside |
+|---|---|
+| `engine/` | The roleplay engine: an OpenAI-compatible server that Janitor AI talks to. |
+| `launcher/` | Hardware detection, the model list, downloads, KoboldCpp and the tunnel. |
+| `prompts/` | The director prompt, the reminder and the banned phrases. |
+| `lorebooks/` | Your lorebooks. |
+| `tools/import_wiki.py` | The fan-wiki to lorebook importer. |
+| `training/` | The optional fine-tuning kit (QLoRA, then export for KoboldCpp). |
+| `tests/` | Tests, including a real KoboldCpp run: `python -m pytest tests`. |
+
+## Credits
+
+- [KoboldCpp](https://github.com/LostRuins/koboldcpp) by LostRuins runs the models (AGPL-3.0).
+- [cloudflared](https://github.com/cloudflare/cloudflared) by Cloudflare makes the link (Apache-2.0).
+- The models are fine-tunes by [Sao10K](https://huggingface.co/Sao10K/L3-8B-Stheno-v3.2) and
+  [TheDrummer](https://huggingface.co/TheDrummer), in GGUF files by
+  [bartowski](https://huggingface.co/bartowski), built on Llama 3, Mistral Nemo, Mistral Small
+  and Gemma 4. Each model has its own license, shown on its Hugging Face page.
+- Fan-wiki text is usually CC BY-SA: fine for your own roleplay. Credit the wiki if you ever
+  share a lorebook made from it.
