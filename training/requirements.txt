@@ -1,0 +1,12 @@
+# Packages for the optional training kit. Muse itself needs none of these.
+# Install PyTorch with CUDA FIRST (see training/README.md, step 1), then:
+#   pip install -r training/requirements.txt
+transformers>=4.51
+peft>=0.15
+accelerate>=1.2
+bitsandbytes>=0.45
+safetensors
+sentencepiece
+protobuf
+numpy
+huggingface_hub

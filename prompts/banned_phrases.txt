@@ -1,0 +1,64 @@
+# Phrases the model is not allowed to write (KoboldCpp "anti-slop" phrase banning).
+# When the model starts one of these, KoboldCpp backs up and makes it write something else.
+# One phrase per line, not case-sensitive. Lines starting with # are ignored.
+#
+# Tips if you edit this list:
+#  - Use phrases of two or more words. A single short word bans every word that contains it
+#    (banning "orbs" would also ban "absorbs").
+#  - Don't ban something a canon character really says (a catchphrase), or they can't say it.
+#  - Turn the whole thing off with "anti_slop": false in settings.json.
+
+shivers down
+shiver down
+sent shivers
+sending shivers
+barely above a whisper
+voice dripping with
+with mischief
+mischievous glint
+maybe, just maybe
+a testament to
+a mix of
+a mixture of
+a blend of emotions
+can't help but
+couldn't help but
+cannot help but
+little did they know
+little did she know
+little did he know
+air was thick with
+air thick with
+heavy in the air
+tension in the air
+was palpable
+wave of relief
+washed over her
+washed over him
+washed over them
+jolt of electricity
+breath she didn't know
+breath he didn't know
+breath they didn't know
+pupils dilat
+didn't quite reach
+ghost of a smile
+smirk playing on
+playing at the corners
+felt like an eternity
+seemed to stand still
+world seemed to fade
+silence stretched between
+as if on cue
+audible pop
+chuckled darkly
+chuckles darkly
+newfound determination
+rich tapestry
+tapestry of
+delve into
+delving into
+ministrations
+in the grand scheme
+as an ai
+language model

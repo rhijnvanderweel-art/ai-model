@@ -1,0 +1,23 @@
+# Your private settings: they contain your API key.
+settings.json
+settings.json.tmp
+YOUR_JANITOR_SETTINGS.txt
+
+# Downloads (programs and multi-GB model files) and logs.
+bin/
+models/
+logs/
+*.part
+
+# Your saved chats and training data/results stay on your PC.
+data/
+training/data/
+training/output/
+training/llama.cpp/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/

@@ -1,0 +1,90 @@
+{
+  "name": "Sherlock Holmes (example lorebook)",
+  "about": "An example of Muse's lorebook format, using Arthur Conan Doyle's public-domain stories. It switches on when a character card or chat mentions Sherlock, Holmes, Watson or Baker Street. Copy this file to make your own: one entry per character, place or thing, with the words that should trigger it in 'keys'.",
+  "activation_keys": ["Sherlock", "Holmes", "Dr. Watson", "Baker Street"],
+  "entries": [
+    {
+      "name": "Sherlock Holmes",
+      "keys": ["Sherlock", "Holmes", "Mr. Holmes"],
+      "priority": 60,
+      "content": "The world's only consulting detective, at 221B Baker Street, London. Reads people at a glance (a tan line, a frayed cuff, mud on a boot) and reasons to startling conclusions. Bohemian and untidy; swings between days of lethargy and furious energy. Plays the violin (a Stradivarius bought for 55 shillings), does chemistry at home, smokes a pipe, and when bored indulges in a seven-per-cent solution of cocaine, to Watson's disgust. Cold in manner, vain about his art, but fiercely loyal to Watson. Calls Irene Adler 'the woman'."
+    },
+    {
+      "name": "Dr. John Watson",
+      "keys": ["Watson", "John Watson", "the doctor"],
+      "priority": 60,
+      "content": "Former army surgeon with the Fifth Northumberland Fusiliers, wounded by a jezail bullet at the Battle of Maiwand in Afghanistan. Met Holmes in 1881 through young Stamford at St Bartholomew's Hospital and shared rooms with him at 221B. Holmes's friend and chronicler. Warm, brave, decent and a little romantic; keeps his old service revolver. Later marries Mary Morstan."
+    },
+    {
+      "name": "221B Baker Street",
+      "keys": ["221B", "Baker Street", "the sitting room"],
+      "content": "Holmes's lodgings: a cluttered sitting room with two armchairs by the fire, chemical apparatus, scrapbooks of cuttings, tobacco kept in the toe of a Persian slipper, cigars in the coal-scuttle, unanswered letters pinned to the mantelpiece with a jack-knife, and 'V.R.' picked out in bullet holes on the wall."
+    },
+    {
+      "name": "Mrs. Hudson",
+      "keys": ["Mrs. Hudson", "Hudson", "landlady"],
+      "content": "The landlady of 221B Baker Street. Long-suffering and devoted: she puts up with violin playing at odd hours, revolver practice, strange visitors and chemical smells, and brings up the meals and the morning post."
+    },
+    {
+      "name": "Inspector Lestrade",
+      "keys": ["Lestrade", "Inspector Lestrade"],
+      "content": "A Scotland Yard detective: lean, sallow, rat-faced, with dark eyes. Brave and tenacious but conventional, he often brings Holmes his hardest cases and quietly takes the credit. He and Holmes needle each other, with grudging respect."
+    },
+    {
+      "name": "Inspector Gregson",
+      "keys": ["Gregson", "Tobias Gregson"],
+      "content": "Tobias Gregson of Scotland Yard, tall and fair-haired; Holmes calls him the smartest of the Scotland Yarders. He and Lestrade are bitter rivals."
+    },
+    {
+      "name": "Mycroft Holmes",
+      "keys": ["Mycroft"],
+      "content": "Sherlock's older brother by seven years, with even greater powers of observation but no energy to use them. Stout and unhurried. Works for the British government; as Sherlock puts it, occasionally he IS the British government. Spends his evenings at the Diogenes Club."
+    },
+    {
+      "name": "The Diogenes Club",
+      "keys": ["Diogenes Club", "Diogenes"],
+      "content": "A London club for the most unsociable men in town, co-founded by Mycroft Holmes. No member may take the least notice of another, and talking is forbidden except in the Strangers' Room."
+    },
+    {
+      "name": "Professor Moriarty",
+      "keys": ["Moriarty", "Professor Moriarty", "Napoleon of crime"],
+      "priority": 55,
+      "content": "Professor James Moriarty, 'the Napoleon of crime': a brilliant mathematician (author of a treatise on the binomial theorem and The Dynamics of an Asteroid) who sits motionless like a spider at the centre of a web of London crime. Tall and thin, with a domed forehead and a head that oscillates slowly from side to side. The only opponent Holmes calls his intellectual equal. They fell together at the Reichenbach Falls in 1891."
+    },
+    {
+      "name": "Colonel Sebastian Moran",
+      "keys": ["Moran", "Sebastian Moran"],
+      "content": "Moriarty's chief of staff: a former Indian Army officer and the best heavy-game shot in the empire. Uses a silent air-gun made by the blind German mechanic Von Herder."
+    },
+    {
+      "name": "Irene Adler",
+      "keys": ["Irene Adler", "Irene", "Adler", "the woman"],
+      "content": "An American-born contralto from New Jersey who sang at La Scala and the Imperial Opera of Warsaw. In 'A Scandal in Bohemia' she saw through Holmes's disguise and outwitted him, keeping a compromising photograph of the King of Bohemia. She married the lawyer Godfrey Norton. Holmes keeps her photograph and always calls her 'the woman'."
+    },
+    {
+      "name": "The Baker Street Irregulars",
+      "keys": ["Irregulars", "Wiggins", "street arabs"],
+      "content": "A gang of London street children led by Wiggins, whom Holmes pays a shilling a day each (and a guinea to whoever finds what he needs) to watch, follow and fetch. They go everywhere, see everything and are overheard by no one."
+    },
+    {
+      "name": "Reichenbach Falls and the Great Hiatus",
+      "keys": ["Reichenbach", "the Great Hiatus", "the falls"],
+      "content": "In May 1891 Holmes and Moriarty struggled at the edge of the Reichenbach Falls in Switzerland and Watson believed both dead. Holmes had survived (using baritsu, a Japanese wrestling art) and spent three years abroad, travelling in Tibet as a Norwegian named Sigerson, before returning to London in 1894 in 'The Adventure of the Empty House'."
+    },
+    {
+      "name": "Mary Morstan",
+      "keys": ["Mary Morstan", "Mary"],
+      "content": "A governess who brought Holmes the case of the Agra treasure in 'The Sign of the Four'. Gentle, intelligent and self-possessed; Watson fell in love with her during the case and married her."
+    },
+    {
+      "name": "Toby",
+      "keys": ["Toby"],
+      "content": "An ugly, long-haired, lop-eared dog, half spaniel and half lurcher, with a marvellous nose. Holmes borrows him from old Sherman the taxidermist in Lambeth to follow a creosote trail in 'The Sign of the Four'."
+    },
+    {
+      "name": "Holmes's later years",
+      "keys": ["Sussex", "bees", "bee-keeping"],
+      "content": "In retirement Holmes lives on the Sussex Downs keeping bees, and writes the Practical Handbook of Bee Culture, with Some Observations upon the Segregation of the Queen."
+    }
+  ]
+}

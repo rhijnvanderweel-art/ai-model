@@ -1,0 +1,325 @@
+"""End-to-end tests of the Muse server against a fake model backend."""
+
+from __future__ import annotations
+
+import http.client
+import json
+import socket
+import time
+
+from conftest import API_KEY, janitor_body, read_sse
+
+
+# ----------------------------------------------------------------------------- access
+
+
+def test_rejects_missing_or_wrong_key(make_muse, backend):
+    muse = make_muse()
+    resp, payload = muse.chat(janitor_body(), key=None)
+    assert resp.status == 401
+    assert "API key" in json.loads(payload)["error"]["message"]
+    resp, _ = muse.chat(janitor_body(), key="nope")
+    assert resp.status == 401
+    assert backend.requests == []
+
+
+def test_accepts_bearer_and_x_api_key(make_muse):
+    muse = make_muse()
+    resp, _ = muse.chat(janitor_body())
+    assert resp.status == 200
+    resp, _ = muse.request("POST", "/v1/chat/completions", janitor_body(), {"X-API-Key": API_KEY})
+    assert resp.status == 200
+
+
+def test_rejected_request_closes_connection_cleanly(make_muse, capfd):
+    """A 401 sent before reading the body must not leave the body to be parsed as a new request."""
+    muse = make_muse()
+    body = json.dumps(janitor_body()).encode()
+    sock = socket.create_connection(("127.0.0.1", muse.port), timeout=5)
+    sock.sendall(
+        b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        + f"Authorization: Bearer wrong\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+    )
+    received = b""
+    while True:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break  # the server closed the connection, as it should
+        received += chunk
+    sock.close()
+    assert received.startswith(b"HTTP/1.1 401")
+    assert b"Connection: close" in received
+    time.sleep(0.2)
+    assert "Exception occurred" not in capfd.readouterr().err
+
+
+def test_hang_ups_are_not_reported_as_errors(make_muse, capfd):
+    """A client that resets the connection (closed tab, network blip) must not spam tracebacks."""
+    import struct
+
+    muse = make_muse()
+    body = json.dumps(janitor_body()).encode()
+    sock = socket.create_connection(("127.0.0.1", muse.port), timeout=5)
+    sock.sendall(
+        b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        + f"Authorization: Bearer {API_KEY}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+    )
+    sock.recv(100)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    sock.close()  # abrupt reset while the server waits for the next request
+    time.sleep(0.5)
+    assert "Exception occurred" not in capfd.readouterr().err
+    assert not any("Unexpected problem" in line for line in muse.logs)
+
+
+def test_cors_preflight_and_info_routes(make_muse):
+    muse = make_muse()
+    resp, _ = muse.request("OPTIONS", "/v1/chat/completions")
+    assert resp.status == 204
+    assert resp.getheader("Access-Control-Allow-Origin") == "*"
+    resp, payload = muse.request("GET", "/v1/models")
+    assert json.loads(payload)["data"][0]["id"] == "muse"
+    resp, payload = muse.request("GET", "/health")
+    assert json.loads(payload)["status"] == "ok"
+    resp, payload = muse.request("GET", "/")
+    assert b"/v1/chat/completions" in payload
+
+
+def test_lenient_paths(make_muse):
+    muse = make_muse()
+    for path in ("/v1/chat/completions", "/chat/completions", "/v1", "/v1/chat/completions/"):
+        resp, _ = muse.chat(janitor_body(), path=path)
+        assert resp.status == 200, path
+    resp, payload = muse.chat(janitor_body(), path="/v1/completions")
+    assert resp.status == 404
+    assert b"/v1/chat/completions" in payload
+
+
+# ----------------------------------------------------------------------------- the prompt
+
+
+def test_prompt_is_built_for_roleplay(make_muse, backend):
+    muse = make_muse()
+    resp, payload = muse.chat(janitor_body())
+    assert resp.status == 200
+    sent = backend.requests[-1]
+    msgs = sent["messages"]
+    assert msgs[0]["role"] == "system"
+    system = msgs[0]["content"]
+    assert system.startswith("You are an extraordinary roleplay partner")
+    assert "<!--" not in system  # comments in the prompt file are not sent
+    assert "# The story" in system and "Mara's Persona" in system
+    # Chat templates want user first: a neutral opener is added before the greeting.
+    assert [m["role"] for m in msgs[1:]] == ["user", "assistant", "user"]
+    assert msgs[2]["content"].startswith("*The café is empty")
+    assert msgs[-1]["content"].startswith("*I push the door open.*")
+    assert "[System note: Stay in character" in msgs[-1]["content"]
+
+
+def test_sampler_settings_are_added_but_janitor_values_win(make_muse, backend):
+    muse = make_muse()
+    muse.chat(janitor_body(temperature=1.1, max_tokens=250))
+    sent = backend.requests[-1]
+    assert sent["temperature"] == 1.1
+    assert sent["max_tokens"] == 250
+    assert sent["min_p"] == 0.05 and sent["dry_multiplier"] == 0.8
+    assert "shivers down" in sent["banned_tokens"]
+    assert sent["genkey"].startswith("MUSE")
+
+
+def test_force_sampler_overrides_janitor(make_muse, backend):
+    muse = make_muse(force_sampler=True)
+    muse.chat(janitor_body(temperature=1.5))
+    assert backend.requests[-1]["temperature"] == 0.9
+
+
+def test_zero_max_tokens_uses_default(make_muse, backend):
+    muse = make_muse()
+    muse.chat(janitor_body(max_tokens=0))
+    assert backend.requests[-1]["max_tokens"] == 900
+
+
+def test_generic_backend_gets_no_koboldcpp_extras(make_muse, backend):
+    muse = make_muse(backend={"type": "generic", "model": "llama3:8b"})
+    muse.chat(janitor_body())
+    sent = backend.requests[-1]
+    assert "banned_tokens" not in sent and "genkey" not in sent
+    assert sent["model"] == "llama3:8b"
+
+
+def test_long_chat_is_trimmed_but_card_kept(make_muse, backend):
+    muse = make_muse(model={"context_size": 2048})
+    body = janitor_body()
+    filler = [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"Message {i}. " + "words " * 120}
+        for i in range(40)
+    ]
+    body["messages"] = body["messages"][:2] + filler + [{"role": "user", "content": "The last thing I said."}]
+    resp, _ = muse.chat(body)
+    assert resp.status == 200
+    msgs = backend.requests[-1]["messages"]
+    assert "Mara's Persona" in msgs[0]["content"]
+    assert msgs[-1]["content"].startswith("The last thing I said.")
+    assert msgs[1]["role"] == "user"
+    assert len(msgs) < len(body["messages"])
+    assert backend.token_counts, "KoboldCpp's exact token counter should be consulted"
+    assert any("oldest left out" in line for line in muse.logs)
+
+
+# ----------------------------------------------------------------------------- replies
+
+
+def test_non_streaming_reply(make_muse, backend):
+    muse = make_muse()
+    resp, payload = muse.chat(janitor_body())
+    reply = json.loads(payload)["choices"][0]["message"]["content"]
+    assert reply == backend.reply
+    assert any("Reply" in line for line in muse.logs)
+
+
+def test_cut_off_reply_is_trimmed_to_last_sentence(make_muse, backend):
+    backend.reply = "She looks up. \"Fine. Sit.\" Her hand hovers over the"
+    backend.finish_reason = "length"
+    muse = make_muse()
+    _, payload = muse.chat(janitor_body())
+    assert json.loads(payload)["choices"][0]["message"]["content"] == "She looks up. \"Fine. Sit.\""
+
+
+def test_streaming_passthrough(make_muse, backend):
+    muse = make_muse()
+    resp, payload = muse.chat(janitor_body(stream=True))
+    assert resp.status == 200
+    assert resp.getheader("Content-Type").startswith("text/event-stream")
+    text, datas = read_sse(payload)
+    assert text == backend.reply
+    assert datas[-1] == "[DONE]"
+    assert datas.count("[DONE]") == 1
+
+
+def test_streaming_when_backend_sends_plain_json(make_muse, backend):
+    backend.json_even_when_streaming = True
+    muse = make_muse()
+    resp, payload = muse.chat(janitor_body(stream=True))
+    text, datas = read_sse(payload)
+    assert text == backend.reply and datas[-1] == "[DONE]"
+
+
+def test_backend_error_is_relayed(make_muse, backend):
+    backend.status = 500
+    muse = make_muse()
+    resp, payload = muse.chat(janitor_body())
+    assert resp.status == 500
+    assert "model exploded" in json.loads(payload)["error"]["message"]
+
+
+def test_backend_down_gives_friendly_message(make_muse):
+    muse = make_muse(backend={"url": "http://127.0.0.1:9/v1/chat/completions"})
+    resp, payload = muse.chat(janitor_body())
+    assert resp.status == 503
+    assert "still be loading" in json.loads(payload)["error"]["message"]
+
+
+def test_chunked_request_body(make_muse, backend):
+    muse = make_muse()
+    data = json.dumps(janitor_body()).encode()
+    chunked = b""
+    for i in range(0, len(data), 100):
+        part = data[i:i + 100]
+        chunked += b"%x\r\n%s\r\n" % (len(part), part)
+    chunked += b"0\r\n\r\n"
+    resp, payload = muse.request(
+        "POST", "/v1/chat/completions", raw_body=chunked,
+        headers={"Authorization": f"Bearer {API_KEY}", "Transfer-Encoding": "chunked"},
+    )
+    assert resp.status == 200
+    assert json.loads(payload)["choices"][0]["message"]["content"] == backend.reply
+
+
+def test_bad_json_is_a_clear_400(make_muse):
+    muse = make_muse()
+    resp, payload = muse.request("POST", "/v1/chat/completions", raw_body=b"{nope",
+                                 headers={"Authorization": f"Bearer {API_KEY}"})
+    assert resp.status == 400
+    resp, payload = muse.chat({"model": "muse", "messages": []})
+    assert resp.status == 400
+
+
+def test_stop_button_aborts_generation(make_muse, backend):
+    backend.reply = " ".join(f"word{i}" for i in range(200))
+    backend.chunk_delay = 0.02
+    muse = make_muse()
+    sock = socket.create_connection(("127.0.0.1", muse.port))
+    body = json.dumps(janitor_body(stream=True)).encode()
+    sock.sendall(
+        b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        + f"Authorization: Bearer {API_KEY}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+    )
+    assert b"200" in sock.recv(4096)
+    sock.close()  # the user pressed stop
+    deadline = time.time() + 10
+    while not backend.aborts and time.time() < deadline:
+        time.sleep(0.05)
+    assert backend.aborts and backend.aborts[0]["genkey"] == backend.requests[0]["genkey"]
+
+
+def test_keep_alive_connection_serves_several_requests(make_muse, backend):
+    muse = make_muse()
+    conn = http.client.HTTPConnection("127.0.0.1", muse.port, timeout=10)
+    for stream in (False, True, False):
+        conn.request("POST", "/v1/chat/completions", body=json.dumps(janitor_body(stream=stream)),
+                     headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"})
+        resp = conn.getresponse()
+        assert resp.status == 200
+        resp.read()
+    conn.close()
+    assert len(backend.requests) == 3
+
+
+# ----------------------------------------------------------------------------- lore + logging
+
+
+def test_lorebook_entries_are_injected_when_mentioned(make_muse, backend, tmp_path):
+    book = {
+        "name": "Baker Street",
+        "activation_keys": ["Baker Street"],
+        "entries": [
+            {"name": "Mrs. Hudson", "keys": ["Mrs. Hudson", "landlady"], "content": "The long-suffering landlady of 221B."},
+            {"name": "The Irregulars", "keys": ["Irregulars"], "content": "Street children Holmes pays to gather information."},
+        ],
+    }
+    (tmp_path / "lorebooks").mkdir(exist_ok=True)
+    (tmp_path / "lorebooks" / "baker.json").write_text(json.dumps(book))
+    muse = make_muse()
+    body = janitor_body("I ask Mrs. Hudson if Holmes is in.")
+    body["messages"][0]["content"] += " Setting: 221B Baker Street, London, 1895."
+    muse.chat(body)
+    sent = backend.requests[-1]["messages"]
+    latest = sent[-1]["content"]
+    assert latest.startswith("I ask Mrs. Hudson if Holmes is in.\n\n[Canon notes:")
+    assert "long-suffering landlady" in latest
+    assert latest.endswith("]") and "[System note:" in latest
+    assert all("Street children" not in m["content"] for m in sent)  # not mentioned, not injected
+    assert any("lore: Mrs. Hudson" in line for line in muse.logs)
+
+    # Different canon next turn, but the system prompt is identical (KoboldCpp can reuse its cache).
+    body2 = janitor_body("Have the Irregulars found anything?")
+    body2["messages"][0]["content"] = body["messages"][0]["content"]
+    muse.chat(body2)
+    sent2 = backend.requests[-1]["messages"]
+    assert "Street children" in sent2[-1]["content"]
+    assert sent2[0]["content"] == sent[0]["content"]
+
+
+def test_chats_are_saved_only_when_enabled(make_muse, backend, tmp_path):
+    muse = make_muse()
+    muse.chat(janitor_body())
+    assert not (tmp_path / "chats").exists()
+
+    muse2 = make_muse(roleplay={"save_chats_for_training": True})
+    muse2.chat(janitor_body(stream=True))
+    files = list((tmp_path / "chats").glob("*.jsonl"))
+    assert len(files) == 1
+    record = json.loads(files[0].read_text().splitlines()[0])
+    assert record["reply"] == backend.reply
+    assert record["messages"][-1]["content"] == "*I push the door open.* Hey. Sorry I'm late."
+    assert "System note" not in json.dumps(record)  # saved as Janitor sent it, no Muse extras
