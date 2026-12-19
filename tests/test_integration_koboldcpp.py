@@ -120,3 +120,17 @@ def test_real_koboldcpp_stops_when_the_user_hangs_up(muse, kobold):
     stats = perf(kobold)
     assert stats.get("idle") == 1
     assert stats.get("last_token_count", 900) < 900
+
+
+def test_real_koboldcpp_slow_replies_keep_the_line_alive(muse):
+    """With a keep-alive every 50 ms, real replies still arrive whole after the keep-alives."""
+    muse.engine.keepalive_seconds = 0.05
+    resp, payload = muse.chat(janitor_body("*I wait for the train.*", max_tokens=200, ban_eos_token=True))
+    assert resp.status == 200
+    assert payload.startswith(b" ")  # keep-alives went out while the model wrote
+    assert json.loads(payload)["choices"][0]["message"]["content"]
+
+    resp, payload = muse.chat(janitor_body("*The train is late.*", max_tokens=200, ban_eos_token=True, stream=True))
+    assert resp.status == 200
+    text, datas = read_sse(payload)
+    assert text and datas[-1] == "[DONE]"

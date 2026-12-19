@@ -1,8 +1,8 @@
 """The public link: a free Cloudflare tunnel from the internet to Muse on your PC.
 
-Janitor AI sends requests from its own servers, so "localhost" can't work: they need an
-https address on the internet. cloudflared (Cloudflare's free tunnel program) makes one
-without an account and without opening ports on your router. The quick-tunnel address is
+Janitor AI needs an https address on the internet to send your chats to (one that also
+works from your phone), so "localhost" won't do. cloudflared (Cloudflare's free tunnel
+program) makes one without an account and without opening ports on your router. The quick-tunnel address is
 new every time Muse starts; for a permanent address see "Permanent link" in the README.
 """
 

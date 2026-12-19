@@ -307,6 +307,129 @@ def test_keep_alive_connection_serves_several_requests(make_muse, backend):
     assert len(backend.requests) == 3
 
 
+# ----------------------------------------------------------------------------- slow replies
+# Cloudflare's free link drops a request that stays silent for ~100 s, and Janitor AI then says
+# "you may be rate limited or having connection issues". A slow PC must not hit that.
+
+
+def _timed_chat(muse, body):
+    """Send a chat request; return (response, body, seconds until the headers arrived)."""
+    conn = http.client.HTTPConnection("127.0.0.1", muse.port, timeout=30)
+    start = time.time()
+    conn.request("POST", "/v1/chat/completions", body=json.dumps(body),
+                 headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"})
+    resp = conn.getresponse()
+    headers_at = time.time() - start
+    payload = resp.read()
+    conn.close()
+    return resp, payload, headers_at
+
+
+def test_slow_reply_keeps_the_line_alive(make_muse, backend):
+    backend.think_seconds = 1.2
+    muse = make_muse()
+    muse.engine.keepalive_seconds = 0.2
+    resp, payload, headers_at = _timed_chat(muse, janitor_body())
+    assert resp.status == 200
+    assert headers_at < 0.8  # answered long before the model finished
+    assert payload.startswith(b" ") and payload.count(b"\n") >= 2  # keep-alives came first
+    assert json.loads(payload)["choices"][0]["message"]["content"] == backend.reply
+
+
+def test_slow_stream_keeps_the_line_alive(make_muse, backend):
+    backend.think_seconds = 1.2
+    muse = make_muse()
+    muse.engine.keepalive_seconds = 0.2
+    resp, payload, headers_at = _timed_chat(muse, janitor_body(stream=True))
+    assert resp.status == 200 and "text/event-stream" in resp.getheader("Content-Type")
+    assert headers_at < 0.8
+    assert payload.count(b": keep-alive") >= 2
+    text, datas = read_sse(payload)
+    assert text == backend.reply and datas[-1] == "[DONE]"
+
+
+def test_quiet_gaps_in_a_stream_get_keep_alives(make_muse, backend):
+    backend.reply = "One. Two. Three."
+    backend.chunk_delay = 0.5
+    muse = make_muse()
+    muse.engine.keepalive_seconds = 0.2
+    resp, payload, _ = _timed_chat(muse, janitor_body(stream=True))
+    assert payload.count(b": keep-alive") >= 2
+    assert read_sse(payload)[0] == backend.reply
+
+
+def test_fast_replies_have_no_keep_alives(make_muse, backend):
+    muse = make_muse()
+    resp, payload = muse.chat(janitor_body())
+    assert resp.getheader("Content-Length") and not payload.startswith(b" ")
+
+
+def test_error_after_a_long_wait_still_reaches_janitor(make_muse, backend):
+    backend.think_seconds = 0.7
+    backend.status = 503
+    muse = make_muse()
+    muse.engine.keepalive_seconds = 0.2
+    resp, payload, _ = _timed_chat(muse, janitor_body())
+    assert resp.status == 200  # the headers already went out to keep the line alive
+    assert "model exploded" in json.loads(payload)["error"]["message"]
+    resp, payload, _ = _timed_chat(muse, janitor_body(stream=True))
+    error = json.loads(next(line[5:] for line in payload.decode().splitlines() if '"error"' in line))
+    assert "model exploded" in error["error"]["message"]
+    assert payload.rstrip().endswith(b"data: [DONE]")
+    assert any("model exploded" in line for line in muse.logs)
+
+
+def test_hanging_up_during_a_slow_reply_stops_the_model(make_muse, backend):
+    """When Janitor gives up, the model must stop too, or the next message waits behind it."""
+    backend.think_seconds = 10
+    muse = make_muse()
+    muse.engine.keepalive_seconds = 0.1
+    body = json.dumps(janitor_body()).encode()
+    sock = socket.create_connection(("127.0.0.1", muse.port), timeout=5)
+    sock.sendall(
+        b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        + f"Authorization: Bearer {API_KEY}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+    )
+    assert sock.recv(4096).startswith(b"HTTP/1.1 200")  # the keep-alive headers
+    sock.close()  # Cloudflare or the user gave up
+    deadline = time.time() + 5
+    while not (backend.hangups and backend.aborts) and time.time() < deadline:
+        time.sleep(0.05)
+    assert backend.hangups == 1
+    assert backend.aborts and backend.aborts[0]["genkey"] == backend.requests[0]["genkey"]
+    deadline = time.time() + 5
+    while not any("stopped early" in line for line in muse.logs) and time.time() < deadline:
+        time.sleep(0.05)
+    assert any("Janitor AI hung up" in line for line in muse.logs)
+
+
+def test_every_message_is_logged_the_moment_it_arrives(make_muse, backend):
+    import threading
+
+    backend.think_seconds = 1.5
+    muse = make_muse()
+    worker = threading.Thread(target=muse.chat, args=(janitor_body(),))
+    worker.start()
+    deadline = time.time() + 1.0
+    while not any("Message received" in line for line in muse.logs) and time.time() < deadline:
+        time.sleep(0.02)
+    assert any("Message received from Janitor AI" in line for line in muse.logs)
+    assert not any("Reply" in line for line in muse.logs)  # still writing
+    worker.join(10)
+    assert any("Reply" in line for line in muse.logs)
+
+
+def test_refused_requests_are_logged_with_a_hint(make_muse, backend):
+    muse = make_muse()
+    muse.chat(janitor_body(), key="nope")
+    assert any("wrong or missing API key" in line for line in muse.logs)
+    muse.chat(janitor_body(), path="/v1/completions")
+    assert any("/v1/chat/completions" in line and "/v1/completions" in line for line in muse.logs)
+    muse.request("POST", "/v1/chat/completions", raw_body=b"{nope", headers={"Authorization": f"Bearer {API_KEY}"})
+    assert any("Refused a request" in line for line in muse.logs)
+    assert backend.requests == []
+
+
 # ----------------------------------------------------------------------------- lore + logging
 
 

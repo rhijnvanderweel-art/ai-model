@@ -90,7 +90,8 @@ The same details are saved in `YOUR_JANITOR_SETTINGS.txt` in the Muse folder.
    - **Model name:** `muse`
    - **Proxy URL:** the address from the green box (it ends in `/v1/chat/completions`)
    - **API Key:** the key from the green box
-4. Leave the **custom prompt empty**: Muse adds its own roleplay instructions.
+4. Leave **Thinking** off and the **custom prompt** empty: Muse adds its own roleplay
+   instructions.
 5. Save, and refresh the page.
 6. In **Generation Settings**: Temperature **0.9**, Max new tokens **0** (the model decides
    how long each reply should be), Context size: **the number shown in the green box**.
@@ -193,10 +194,20 @@ Keep the token private: it controls your tunnel.
 - **"Muse needs Python"**: install Python from python.org and tick "Add python.exe to
   PATH", then double-click `START.bat` again.
 - **Replies are slow**: the model may be too big for your graphics card, so part of it runs
-  on the processor. Close games and other heavy programs, or run
-  `START.bat --choose-model` and pick a smaller model.
-- **Janitor AI shows a network error**: is the Muse window still open? Did you paste the
-  *new* Proxy URL after restarting Muse? It must end in `/v1/chat/completions`.
+  on the processor. The Muse window shows how long each reply took. Close games and other
+  heavy programs, or run `START.bat --choose-model` and pick a smaller model.
+- **Janitor AI says "A network error occurred, you may be rate limited or having connection
+  issues"**: this isn't a real rate limit (Muse has no limits). It means a message didn't
+  make it to Muse and back. Send a message and watch the Muse window:
+  - **Nothing shows up**: the message never reached Muse. Is the Muse window still open? Is
+    your Muse configuration the one selected in API Settings, with the *new* Proxy URL from
+    this start? Save, then refresh the page. Ad blockers, VPNs and DNS filters sometimes
+    block `trycloudflare.com` links, so try without them.
+  - **"Message received from Janitor AI" shows up, then the error**: the reply took too long
+    for the connection. Since version 1.1 (the first line of the Muse window shows the
+    version), Muse keeps the line open while the model writes, so update if yours is older.
+    If replies take minutes, a smaller model will feel much snappier: run
+    `START.bat --choose-model`.
 - **"Wrong or missing API key"**: copy the key again from `YOUR_JANITOR_SETTINGS.txt`.
 - **KoboldCpp stops right away with "illegal instruction"**: your processor is older. In
   `settings.json`, set `"old_cpu": true` under `"backend"`.
@@ -225,7 +236,8 @@ Janitor AI --https--> Cloudflare tunnel --> Muse on your PC (127.0.0.1:5050) -->
                                             checks the API key,
                                             adds the director, canon notes and reminder,
                                             sets the samplers and phrase bans,
-                                            streams the reply back
+                                            streams the reply back (and keeps the
+                                            connection alive while the model thinks)
 ```
 
 | Folder | What's inside |

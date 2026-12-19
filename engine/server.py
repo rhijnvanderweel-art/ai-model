@@ -14,6 +14,7 @@ import html
 import http.client
 import json
 import os
+import queue
 import re
 import socket
 import sys
@@ -34,6 +35,12 @@ from .settings import resolve_path
 
 MAX_BODY_BYTES = 32 * 1024 * 1024
 CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, socket.timeout)
+# Cloudflare (the free public link) drops a request that stays silent for about 100 seconds,
+# and a big reply on a modest PC can take minutes. So while the model works, Muse sends a
+# small "still here" signal this often. Padded so proxies pass it on at once.
+KEEPALIVE_SECONDS = 15.0
+SSE_KEEPALIVE = b": keep-alive" + b" " * 2035 + b"\n\n"  # an SSE comment: chat apps ignore it
+JSON_KEEPALIVE = b" " * 2047 + b"\n"  # spaces before a JSON reply are still valid JSON
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _SENTENCE_END = re.compile(r"[.!?\u2026~][\"'\u201d\u2019*_)\]]*(?=\s|$)")
 
@@ -117,6 +124,7 @@ class Engine:
         self.public_url = ""  # set by start.py once the tunnel is up
         self.requests_served = 0
         self.length_hint_shown = False
+        self.keepalive_seconds = KEEPALIVE_SECONDS
 
     # ------------------------------------------------------------------ prompt building
 
@@ -237,12 +245,17 @@ class Engine:
 
         threading.Thread(target=_go, daemon=True).start()
 
-    def open_backend(self, payload: dict[str, Any]) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
+    def new_backend_connection(self) -> http.client.HTTPConnection:
+        return self._connection(self.backend_timeout)
+
+    def open_backend(
+        self, payload: dict[str, Any], conn: http.client.HTTPConnection | None = None
+    ) -> tuple[http.client.HTTPConnection, http.client.HTTPResponse]:
         parts = urllib.parse.urlsplit(self.backend_url)
         path = parts.path or "/v1/chat/completions"
         if parts.query:
             path += "?" + parts.query
-        conn = self._connection(self.backend_timeout)
+        conn = conn or self.new_backend_connection()
         try:
             conn.request("POST", path, body=json.dumps(payload).encode(), headers=self._headers())
             return conn, conn.getresponse()
@@ -273,7 +286,10 @@ class Engine:
             bits.append(f"{info['dropped']} oldest left out to fit memory")
         if info.get("hit_limit"):
             bits.append(f"cut off at the {info.get('max_tokens')}-token limit")
-        status = "stopped early" if info.get("client_gone") else f"{words} words in {seconds:.1f}s"
+        status = (
+            "stopped early: Janitor AI hung up (you pressed stop or reroll, or the connection dropped)"
+            if info.get("client_gone") else f"{words} words in {seconds:.1f}s"
+        )
         self.log(f"[{time.strftime('%H:%M:%S')}] Reply {status}  ({'; '.join(bits)})")
         if info.get("hit_limit") and not self.length_hint_shown:
             self.length_hint_shown = True
@@ -286,6 +302,70 @@ class Engine:
             except OSError as exc:
                 self.log(f"  ! Could not save chat for training: {exc}")
         self.requests_served += 1
+
+
+class BackendCall:
+    """One request to the model, run in a helper thread.
+
+    Meanwhile the request thread keeps Janitor's connection alive (see KEEPALIVE_SECONDS).
+    Events arrive in order: ("whole", status, content_type, body) for a complete answer, or
+    ("open",), ("line", bytes)..., ("end",) for a stream, or ("error", BackendError).
+    """
+
+    def __init__(self, engine: Engine, payload: dict[str, Any], stream: bool):
+        self.events: queue.Queue = queue.Queue()
+        self.conn = engine.new_backend_connection()
+        self._closed = threading.Event()
+        self.thread = threading.Thread(
+            target=self._run, args=(engine, payload, stream), name="muse-model-call", daemon=True
+        )
+        self.thread.start()
+
+    def _run(self, engine: Engine, payload: dict[str, Any], stream: bool) -> None:
+        try:
+            _, resp = engine.open_backend(payload, self.conn)
+            if self._closed.is_set():
+                return
+            content_type = resp.getheader("Content-Type") or ""
+            if stream and resp.status == 200 and "text/event-stream" in content_type:
+                self.events.put(("open",))
+                while not self._closed.is_set():
+                    line = resp.readline()
+                    if not line:
+                        break
+                    self.events.put(("line", line))
+                self.events.put(("end",))
+            else:
+                self.events.put(("whole", resp.status, content_type, resp.read()))
+        except BackendError as exc:
+            if not self._closed.is_set():
+                self.events.put(("error", exc))
+        except socket.timeout:
+            if not self._closed.is_set():
+                self.events.put(("error", BackendError(504, "The model took too long to answer.")))
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            if not self._closed.is_set():
+                self.events.put(("error", BackendError(502, f"Muse lost the connection to the model: {exc}")))
+        finally:
+            self.conn.close()
+
+    def next_event(self, timeout: float) -> tuple | None:
+        """The model's next event, or None if it stayed quiet for `timeout` seconds."""
+        try:
+            return self.events.get(timeout=timeout)
+        except queue.Empty:
+            return None
+
+    def close(self) -> None:
+        """Hang up on the model. KoboldCpp notices and stops writing a reply nobody will read,
+        so the next message doesn't have to wait behind it."""
+        self._closed.set()
+        sock = self.conn.sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 class MuseHandler(BaseHTTPRequestHandler):
@@ -330,14 +410,47 @@ class MuseHandler(BaseHTTPRequestHandler):
             self.close_connection = True
         self.send_json(status, _openai_error(message, code, type_))
 
-    def start_stream(self) -> None:
+    def start_chunked(self, content_type: str) -> None:
+        """Send the 200 headers now and the body bit by bit (chunked)."""
         self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Accel-Buffering", "no")
         self.send_header("Transfer-Encoding", "chunked")
         self._cors()
         self.end_headers()
+        self._committed = True
+
+    def start_stream(self) -> None:
+        self.start_chunked("text/event-stream; charset=utf-8")
+
+    def report_error(self, status: int, message: str, code: str, stream: bool) -> None:
+        """Send an error, even when the 200 headers already went out to keep the line alive."""
+        if not getattr(self, "_committed", False):
+            self.send_error_json(status, message, code)
+            return
+        error = json.dumps(_openai_error(message, code, "server_error"), ensure_ascii=False).encode("utf-8")
+        try:
+            if stream:
+                self.write_chunk(b"data: " + error + b"\n\n")
+                self.write_chunk(b"data: [DONE]\n\n")
+            else:
+                self.write_chunk(error)
+            self.end_stream()
+        except CLIENT_GONE:
+            pass
+
+    def wait_for_model(self, call: BackendCall, stream: bool) -> tuple:
+        """Wait for the model's next event. While it's quiet, keep Janitor's connection alive:
+        after the first quiet interval the 200 headers go out, then a keep-alive each interval.
+        (A quick error still gets its real status, because nothing has been sent yet.)"""
+        while True:
+            event = call.next_event(self.engine.keepalive_seconds)
+            if event is not None:
+                return event
+            if not self._committed:
+                self.start_chunked("text/event-stream; charset=utf-8" if stream else "application/json; charset=utf-8")
+            self.write_chunk(SSE_KEEPALIVE if stream else JSON_KEEPALIVE)
 
     def write_chunk(self, data: bytes) -> None:
         if data:
@@ -422,9 +535,12 @@ class MuseHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         self._body_read = False
+        self._committed = False
         path = urllib.parse.urlsplit(self.path).path.rstrip("/")
         is_chat = path.endswith("/chat/completions") or path in ("", "/v1")
         if not is_chat:
+            self.engine.log(f"[{time.strftime('%H:%M:%S')}] ! A request came in for \"{path or '/'}\", which isn't Muse's "
+                            "chat address. The Proxy URL in Janitor AI should end with /v1/chat/completions")
             self.send_error_json(
                 404,
                 "Muse only answers chat requests. Make sure the Proxy URL in Janitor AI ends with "
@@ -433,6 +549,8 @@ class MuseHandler(BaseHTTPRequestHandler):
             )
             return
         if not self.authorized():
+            self.engine.log(f"[{time.strftime('%H:%M:%S')}] ! A message came in with a wrong or missing API key, so Muse "
+                            "refused it. Copy the API key from this window into Janitor AI's API key field.")
             self.send_error_json(
                 401,
                 "Wrong or missing API key. Copy the API key shown in the Muse window on your PC "
@@ -446,9 +564,13 @@ class MuseHandler(BaseHTTPRequestHandler):
             body = json.loads(raw.decode("utf-8") or "{}")
             if not isinstance(body, dict):
                 raise BadRequest("The request body must be a JSON object.")
+            # Say so right away: on a slow PC a reply can take minutes, and silence looks like
+            # nothing arrived.
+            self.engine.log(f"[{time.strftime('%H:%M:%S')}] Message received from Janitor AI. Writing a reply...")
             payload, info = self.engine.prepare(body)
         except (BadRequest, ValueError, UnicodeDecodeError) as exc:
             message = str(exc) if isinstance(exc, BadRequest) else f"Could not read the request: {exc}"
+            self.engine.log(f"[{time.strftime('%H:%M:%S')}] ! Refused a request Muse couldn't use: {message}")
             self.send_error_json(400, message, "bad_request")
             return
 
@@ -460,7 +582,7 @@ class MuseHandler(BaseHTTPRequestHandler):
                 reply = self._complete(payload, info)
         except BackendError as exc:
             self.engine.log(f"[{time.strftime('%H:%M:%S')}] ! {exc}")
-            self.send_error_json(exc.status, str(exc), "backend_unavailable")
+            self.report_error(exc.status, str(exc), "backend_unavailable", stream=bool(body.get("stream")))
             return
         except CLIENT_GONE:
             info["client_gone"] = True
@@ -471,7 +593,7 @@ class MuseHandler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------------ generation
 
-    def _relay_backend_error(self, status: int, data: bytes) -> None:
+    def _relay_backend_error(self, status: int, data: bytes, stream: bool) -> None:
         message = data.decode("utf-8", "replace").strip()
         try:
             obj = json.loads(message)
@@ -480,65 +602,76 @@ class MuseHandler(BaseHTTPRequestHandler):
         except ValueError:
             pass
         self.engine.log(f"[{time.strftime('%H:%M:%S')}] ! The model server returned an error ({status}): {message[:300]}")
-        self.send_error_json(status if status >= 400 else 502, f"The model server said: {message[:1000]}", "backend_error")
+        self.report_error(status if status >= 400 else 502, f"The model server said: {message[:1000]}",
+                          "backend_error", stream)
 
     def _complete(self, payload: dict[str, Any], info: dict[str, Any]) -> str | None:
         payload["stream"] = False
-        conn, resp = self.engine.open_backend(payload)
+        call = BackendCall(self.engine, payload, stream=False)
         try:
-            data = resp.read()
+            event = self.wait_for_model(call, stream=False)
         finally:
-            conn.close()
-        if resp.status != 200:
-            self._relay_backend_error(resp.status, data)
+            call.close()
+        if event[0] == "error":
+            raise event[1]
+        _, status, _, data = event
+        if status != 200:
+            self._relay_backend_error(status, data, stream=False)
             return None
         try:
             obj = json.loads(data)
             choice = obj["choices"][0]
             message = choice.setdefault("message", {"role": "assistant", "content": ""})
             text = message.get("content") or ""
-        except (ValueError, KeyError, IndexError, TypeError):
-            self.send_error_json(502, "The model server sent a reply Muse could not read.", "backend_error")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            self.report_error(502, "The model server sent a reply Muse could not read.", "backend_error", stream=False)
             return None
         if choice.get("finish_reason") == "length":
             info["hit_limit"] = True
             if info["trim"]:
                 text = trim_incomplete_sentence(text)
                 message["content"] = text
-        self.send_json(200, obj)
+        out = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        if self._committed:
+            self.write_chunk(out)
+            self.end_stream()
+        else:
+            self._send_bytes(200, out, "application/json; charset=utf-8")
         return text
 
     def _stream(self, payload: dict[str, Any], info: dict[str, Any]) -> str | None:
         payload["stream"] = True
-        conn, resp = self.engine.open_backend(payload)
+        call = BackendCall(self.engine, payload, stream=True)
         try:
-            if resp.status != 200:
-                self._relay_backend_error(resp.status, resp.read())
-                return None
-            if "text/event-stream" not in (resp.getheader("Content-Type") or ""):
-                return self._fake_stream(resp.read(), info)
-
-            self.start_stream()
             parts: list[str] = []
             saw_done = False
             while True:
-                line = resp.readline()
-                if not line:
+                event = self.wait_for_model(call, stream=True)
+                kind = event[0]
+                if kind == "error":
+                    raise event[1]
+                if kind == "whole":
+                    _, status, _, data = event
+                    if status != 200:
+                        self._relay_backend_error(status, data, stream=True)
+                        return None
+                    return self._fake_stream(data, info)
+                if kind == "open":
+                    if not self._committed:
+                        self.start_stream()
+                    continue
+                if kind == "end":
                     break
+                line = event[1]
                 stripped = line.strip()
                 if stripped == b"data: [DONE]" or stripped == b"data:[DONE]":
                     saw_done = True
                     break
-                try:
-                    self.write_chunk(line)
-                except CLIENT_GONE:
-                    info["client_gone"] = True
-                    self.engine.abort(info.get("genkey"))
-                    return "".join(parts)
+                self.write_chunk(line)
                 if stripped.startswith(b"data:"):
                     try:
-                        event = json.loads(stripped[5:].strip())
-                        for choice in event.get("choices") or []:
+                        chunk = json.loads(stripped[5:].strip())
+                        for choice in chunk.get("choices") or []:
                             piece = (choice.get("delta") or {}).get("content")
                             if piece:
                                 parts.append(piece)
@@ -555,7 +688,7 @@ class MuseHandler(BaseHTTPRequestHandler):
                 self.engine.log(f"[{time.strftime('%H:%M:%S')}] ! The model stopped without answering.")
             return "".join(parts)
         finally:
-            conn.close()
+            call.close()
 
     def _fake_stream(self, data: bytes, info: dict[str, Any]) -> str:
         """The backend ignored stream=true and sent a whole reply: stream it in one piece."""
@@ -569,7 +702,8 @@ class MuseHandler(BaseHTTPRequestHandler):
             info["hit_limit"] = True
         created = int(time.time())
         name = self.engine.model_name
-        self.start_stream()
+        if not self._committed:
+            self.start_stream()
         for delta, reason in (({"role": "assistant", "content": text}, None), ({}, finish)):
             event = {"id": "chatcmpl-muse", "object": "chat.completion.chunk", "created": created,
                      "model": name, "choices": [{"index": 0, "delta": delta, "finish_reason": reason}]}

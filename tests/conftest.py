@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import select
 import socket
 import sys
 import threading
@@ -41,6 +42,8 @@ class FakeBackend:
         self.error_body = b'{"error": {"message": "model exploded"}}'
         self.json_even_when_streaming = False
         self.chunk_delay = 0.0
+        self.think_seconds = 0.0  # silence before answering, like a slow PC (or a queued request)
+        self.hangups = 0  # times Muse hung up while the model was still thinking
         self.token_count_value = None  # None = derive from text length
         backend = self
 
@@ -49,6 +52,22 @@ class FakeBackend:
 
             def log_message(self, *args):
                 pass
+
+            def _think(self) -> bool:
+                """Stay silent for think_seconds. Like KoboldCpp, notice if Muse hangs up meanwhile."""
+                deadline = time.time() + backend.think_seconds
+                while time.time() < deadline:
+                    readable, _, _ = select.select([self.connection], [], [], 0.02)
+                    if readable:
+                        try:
+                            gone = self.connection.recv(1, socket.MSG_PEEK) == b""
+                        except OSError:
+                            gone = True
+                        if gone:
+                            backend.hangups += 1
+                            self.close_connection = True
+                            return False
+                return True
 
             def _json(self, status, obj):
                 data = json.dumps(obj).encode()
@@ -69,6 +88,8 @@ class FakeBackend:
                     value = backend.token_count_value or len(text) // 4
                     return self._json(200, {"value": value})
                 backend.requests.append(body)
+                if backend.think_seconds and not self._think():
+                    return
                 if backend.status != 200:
                     self.send_response(backend.status)
                     self.send_header("Content-Type", "application/json")
