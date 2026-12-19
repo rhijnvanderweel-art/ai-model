@@ -65,7 +65,9 @@ def muse(kobold, tmp_path):
         "backend": {"url": f"http://127.0.0.1:{kobold.port}/v1/chat/completions", "type": "koboldcpp"},
         "server": {"api_key": API_KEY},
         "model": {"context_size": 2048},
-        "roleplay": {"lorebooks_folder": str(tmp_path / "none"), "chats_folder": str(tmp_path / "chats")},
+        # These tests ask for tiny replies on purpose (CPU, tiny model): let that limit count.
+        "roleplay": {"lorebooks_folder": str(tmp_path / "none"), "chats_folder": str(tmp_path / "chats"),
+                     "janitor_can_shorten_replies": True},
     })
     under_test = MuseUnderTest(settings, ROOT)
     yield under_test

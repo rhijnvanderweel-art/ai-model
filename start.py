@@ -222,7 +222,7 @@ def print_janitor_box(url: str, api_key: str, model_name: str, jan_ctx: int, loc
     say(f"    API Key ........ {bold(api_key)}")
     say("")
     say("  Then in Generation Settings:")
-    say(f"    Temperature 0.9    Max new tokens 0 (Muse picks a good length)    Context size {jan_ctx}")
+    say(f"    Temperature 0.9    Max new tokens 0 (the model decides the length)    Context size {jan_ctx}")
     say("    Leave the custom prompt empty: Muse adds its own roleplay instructions.")
     say("")
     say(f"  (Also saved in {JANITOR_FILE.name}.) Keep this window open while you roleplay.")

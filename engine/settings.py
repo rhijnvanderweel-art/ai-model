@@ -67,8 +67,12 @@ DEFAULTS: dict[str, Any] = {
         # Ban cliche phrases ("shivers down her spine"...) while the model writes. KoboldCpp only.
         "anti_slop": True,
         "banned_phrases": "prompts/banned_phrases.txt",
-        # Used when Janitor AI sends "max new tokens" 0 (unlimited) or nothing.
+        # The longest a reply may get, in tokens (about 0.75 words each). It's only a ceiling: the
+        # model still ends a reply when the moment is done. Janitor AI's "Max new tokens" can raise it.
         "default_max_tokens": 900,
+        # true = a lower "Max new tokens" in Janitor AI shortens replies too. Off by default, because
+        # it cuts big moments short.
+        "janitor_can_shorten_replies": False,
         "trim_incomplete_sentences": True,
         "lorebooks_folder": "lorebooks",
         "lore_budget_tokens": 1200,

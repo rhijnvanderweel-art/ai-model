@@ -113,15 +113,15 @@ def test_prompt_is_built_for_roleplay(make_muse, backend):
     assert [m["role"] for m in msgs[1:]] == ["user", "assistant", "user"]
     assert msgs[2]["content"].startswith("*The café is empty")
     assert msgs[-1]["content"].startswith("*I push the door open.*")
-    assert "[System note: Stay in character" in msgs[-1]["content"]
+    assert "[System note: Size the reply to the moment" in msgs[-1]["content"]
 
 
 def test_sampler_settings_are_added_but_janitor_values_win(make_muse, backend):
     muse = make_muse()
-    muse.chat(janitor_body(temperature=1.1, max_tokens=250))
+    muse.chat(janitor_body(temperature=1.1, max_tokens=1500))
     sent = backend.requests[-1]
     assert sent["temperature"] == 1.1
-    assert sent["max_tokens"] == 250
+    assert sent["max_tokens"] == 1500
     assert sent["min_p"] == 0.05 and sent["dry_multiplier"] == 0.8
     assert "shivers down" in sent["banned_tokens"]
     assert sent["genkey"].startswith("MUSE")
@@ -137,6 +137,15 @@ def test_zero_max_tokens_uses_default(make_muse, backend):
     muse = make_muse()
     muse.chat(janitor_body(max_tokens=0))
     assert backend.requests[-1]["max_tokens"] == 900
+
+
+def test_a_low_janitor_limit_cannot_cut_big_moments_short(make_muse, backend):
+    muse = make_muse()
+    muse.chat(janitor_body(max_tokens=250))
+    assert backend.requests[-1]["max_tokens"] == 900  # Muse's ceiling: the model decides the length
+    strict = make_muse(roleplay={"janitor_can_shorten_replies": True})
+    strict.chat(janitor_body(max_tokens=250))
+    assert backend.requests[-1]["max_tokens"] == 250
 
 
 def test_generic_backend_gets_no_koboldcpp_extras(make_muse, backend):
@@ -183,6 +192,29 @@ def test_cut_off_reply_is_trimmed_to_last_sentence(make_muse, backend):
     muse = make_muse()
     _, payload = muse.chat(janitor_body())
     assert json.loads(payload)["choices"][0]["message"]["content"] == "She looks up. \"Fine. Sit.\""
+    # ... and the Muse window says so, with what to do about it (once, not after every reply).
+    muse.chat(janitor_body())
+    assert sum("cut off at the 900-token limit" in line for line in muse.logs) == 2
+    assert sum("default_max_tokens" in line for line in muse.logs) == 1
+
+
+def test_cut_off_is_noticed_when_streaming_too(make_muse, backend):
+    backend.finish_reason = "length"
+    muse = make_muse()
+    resp, payload = muse.chat(janitor_body(stream=True))
+    assert resp.status == 200
+    assert any("cut off at the 900-token limit" in line for line in muse.logs)
+    backend.json_even_when_streaming = True
+    other = make_muse()
+    other.chat(janitor_body(stream=True))
+    assert any("cut off at the 900-token limit" in line for line in other.logs)
+
+
+def test_finished_replies_are_not_reported_as_cut(make_muse, backend):
+    muse = make_muse()
+    muse.chat(janitor_body(stream=True))
+    muse.chat(janitor_body())
+    assert not any("cut off" in line for line in muse.logs)
 
 
 def test_streaming_passthrough(make_muse, backend):

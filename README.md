@@ -8,9 +8,9 @@ one file and Muse:
 3. starts the model and gives you the three things Janitor AI asks for:
    a **model name**, a **proxy URL** and an **API key**.
 
-On top of the model, Muse adds its own roleplay engine. Characters stay in character, show
-emotion through what they do (not just what they say), remember the canon of their show, and
-talk like people instead of assistants.
+On top of the model, Muse adds its own roleplay engine. Characters stay in character and
+react the way *they* would, everyone in a scene gets to speak in their own voice, big moments
+get big, long replies (small talk stays short), and nobody talks like an assistant.
 
 > **Honest note: what "your own AI" means here**
 >
@@ -43,10 +43,10 @@ Muse suggests a model for your card. You can always pick another one.
 | Your graphics card | Model Muse suggests | Download | Chat memory in Janitor |
 |---|---|---|---|
 | None, or 4-6 GB | Stheno 8B (Llama 3) | 4.6 GB | about 4,000 tokens |
-| 8 GB | Rocinante-X 12B, compact | 5.3 GB | about 8,500 tokens |
-| 10-12 GB | Rocinante-X 12B (Mistral Nemo) | 7.0 GB | about 12,500 tokens |
-| 16 GB | Cydonia 24B v4.3 (Mistral Small) | 11.9 GB | about 12,500 tokens |
-| 24 GB or more | Artemis 31B v1.2 (Gemma 4) | 16.0 GB | about 12,500 tokens |
+| 8 GB | Rocinante-X 12B, compact | 5.3 GB | about 8,000 tokens |
+| 10-12 GB | Rocinante-X 12B (Mistral Nemo) | 7.0 GB | about 12,000 tokens |
+| 16 GB | Cydonia 24B v4.3 (Mistral Small) | 11.9 GB | about 12,000 tokens |
+| 24 GB or more | Artemis 31B v1.2 (Gemma 4) | 16.0 GB | about 12,000 tokens |
 
 Bigger models know more about shows and play characters with more nuance. "Chat memory" is
 how much of the conversation (plus the character card) the model can see at once:
@@ -92,8 +92,8 @@ The same details are saved in `YOUR_JANITOR_SETTINGS.txt` in the Muse folder.
    - **API Key:** the key from the green box
 4. Leave the **custom prompt empty**: Muse adds its own roleplay instructions.
 5. Save, and refresh the page.
-6. In **Generation Settings**: Temperature **0.9**, Max new tokens **0** (Muse picks a good
-   length), Context size: **the number shown in the green box**.
+6. In **Generation Settings**: Temperature **0.9**, Max new tokens **0** (the model decides
+   how long each reply should be), Context size: **the number shown in the green box**.
 
 Say hi to your character. 🎭
 
@@ -139,7 +139,12 @@ These files are plain text. Open them with Notepad; changes apply from the next 
 | `prompts/director.md` | Muse's roleplay instructions: how characters think, feel and talk. |
 | `prompts/reminder.md` | A short reminder sent with every message, to keep long chats on track. |
 | `prompts/banned_phrases.txt` | Clichés the model may never write ("a shiver ran down her spine"...). Add your own pet peeves. |
-| `settings.json` | Everything else: reply length, samplers, lorebook budget, saving chats for training. Restart Muse after changing it. |
+| `settings.json` | Everything else: the longest a reply may get, samplers, lorebook budget, saving chats for training. Restart Muse after changing it. |
+
+**Replies too short or too long for your taste?** The section "Give every moment the size it
+deserves" in `prompts/director.md` decides that: change the paragraph counts there. Muse never
+lets a small "Max new tokens" in Janitor AI cut a big scene short; if a reply ever runs into
+Muse's own limit (900 tokens, about 650 words), the Muse window tells you how to raise it.
 
 Handy start options (add them after `START.bat` in a terminal, or after `./start.sh`):
 

@@ -35,7 +35,7 @@ train that one instead.
    - when you edited a reply a lot, your version beats the original.
 
 A few hundred approved replies make a real difference. You can also add hand-written
-examples in `training/examples/` (six are included; see the README there).
+examples in `training/examples/` (seven are included; see the README there).
 
 ## Step 1: install (once)
 

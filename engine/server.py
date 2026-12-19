@@ -116,6 +116,7 @@ class Engine:
         self.context_size = int(settings["model"].get("context_size") or 8192)
         self.public_url = ""  # set by start.py once the tunnel is up
         self.requests_served = 0
+        self.length_hint_shown = False
 
     # ------------------------------------------------------------------ prompt building
 
@@ -140,11 +141,15 @@ class Engine:
         if not isinstance(messages, list) or not clean_messages(messages):
             raise BadRequest("This request has no chat messages. Muse only answers chat requests.")
 
-        max_tokens = (
-            _positive_int(body.get("max_tokens"))
-            or _positive_int(body.get("max_completion_tokens"))
-            or int(rp["default_max_tokens"])
-        )
+        # max_tokens is only a ceiling: the model ends a reply when the moment is done. A low
+        # "Max new tokens" in Janitor AI would cut big scenes short (and the sentence trim below
+        # would hide the cut), so by default it can raise the ceiling but not lower it.
+        default_max = int(rp["default_max_tokens"])
+        client_max = _positive_int(body.get("max_tokens")) or _positive_int(body.get("max_completion_tokens"))
+        if client_max and (client_max >= default_max or rp.get("janitor_can_shorten_replies")):
+            max_tokens = client_max
+        else:
+            max_tokens = default_max
         max_tokens = max(16, min(max_tokens, self.context_size // 2))
 
         card_text, recent = chat_texts_for_scan(messages, int(rp["lore_scan_depth"]))
@@ -192,6 +197,7 @@ class Engine:
             "messages_in": len(messages),
             "dropped": stats["dropped_messages"],
             "trim": bool(rp.get("trim_incomplete_sentences", True)),
+            "max_tokens": max_tokens,
         }
         return payload, info
 
@@ -265,8 +271,15 @@ class Engine:
             bits.append(f"lore: {shown}")
         if info["dropped"]:
             bits.append(f"{info['dropped']} oldest left out to fit memory")
+        if info.get("hit_limit"):
+            bits.append(f"cut off at the {info.get('max_tokens')}-token limit")
         status = "stopped early" if info.get("client_gone") else f"{words} words in {seconds:.1f}s"
         self.log(f"[{time.strftime('%H:%M:%S')}] Reply {status}  ({'; '.join(bits)})")
+        if info.get("hit_limit") and not self.length_hint_shown:
+            self.length_hint_shown = True
+            self.log("  This reply ran into the length limit, so it ends earlier than the model wanted. "
+                     f"For more room, set \"default_max_tokens\" in settings.json higher than {info.get('max_tokens')} "
+                     "and restart Muse.")
         if self.chatlog and reply.strip() and not info.get("client_gone"):
             try:
                 self.chatlog.save(clean_messages(body.get("messages")), reply)
@@ -487,9 +500,11 @@ class MuseHandler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, IndexError, TypeError):
             self.send_error_json(502, "The model server sent a reply Muse could not read.", "backend_error")
             return None
-        if info["trim"] and choice.get("finish_reason") == "length":
-            text = trim_incomplete_sentence(text)
-            message["content"] = text
+        if choice.get("finish_reason") == "length":
+            info["hit_limit"] = True
+            if info["trim"]:
+                text = trim_incomplete_sentence(text)
+                message["content"] = text
         self.send_json(200, obj)
         return text
 
@@ -501,7 +516,7 @@ class MuseHandler(BaseHTTPRequestHandler):
                 self._relay_backend_error(resp.status, resp.read())
                 return None
             if "text/event-stream" not in (resp.getheader("Content-Type") or ""):
-                return self._fake_stream(resp.read())
+                return self._fake_stream(resp.read(), info)
 
             self.start_stream()
             parts: list[str] = []
@@ -527,6 +542,8 @@ class MuseHandler(BaseHTTPRequestHandler):
                             piece = (choice.get("delta") or {}).get("content")
                             if piece:
                                 parts.append(piece)
+                            if choice.get("finish_reason") == "length":
+                                info["hit_limit"] = True
                     except (ValueError, AttributeError, TypeError):
                         pass
             try:
@@ -540,7 +557,7 @@ class MuseHandler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
-    def _fake_stream(self, data: bytes) -> str:
+    def _fake_stream(self, data: bytes, info: dict[str, Any]) -> str:
         """The backend ignored stream=true and sent a whole reply: stream it in one piece."""
         try:
             obj = json.loads(data)
@@ -548,6 +565,8 @@ class MuseHandler(BaseHTTPRequestHandler):
             finish = obj["choices"][0].get("finish_reason") or "stop"
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             text, finish = "", "stop"
+        if finish == "length":
+            info["hit_limit"] = True
         created = int(time.time())
         name = self.engine.model_name
         self.start_stream()

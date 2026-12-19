@@ -150,7 +150,7 @@ def test_director_prompt_and_reminder_match_muse(tmp_path):
     system = train[0]["messages"][0]["content"]
     director = re.sub(r"<!--.*?-->", "", (ROOT / "prompts" / "director.md").read_text(encoding="utf-8"), flags=re.S)
     assert system == director.strip()  # same system prompt Muse sends (this example has no card)
-    assert train[0]["reminder"].startswith("Stay in character")
+    assert train[0]["reminder"].startswith("Size the reply to the moment")
 
 
 def test_shipped_examples_are_clean():
