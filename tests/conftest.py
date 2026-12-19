@@ -33,7 +33,10 @@ class FakeBackend:
     """Pretends to be KoboldCpp: records every request and answers with a canned reply."""
 
     def __init__(self):
-        self.requests: list[dict] = []
+        self.requests: list[dict] = []  # the replies Muse asked for
+        self.plan_requests: list[dict] = []  # the private planning requests, kept apart
+        self.plan_reply = "Just happened: the door opened.\nSpotlight: Mara, startled.\nEnd on: her look."
+        self.plan_think_seconds = 0.0
         self.aborts: list[dict] = []
         self.token_counts: list[dict] = []
         self.reply = "She sets the cup down. \"You're late.\" A pause. \"Again.\""
@@ -53,9 +56,9 @@ class FakeBackend:
             def log_message(self, *args):
                 pass
 
-            def _think(self) -> bool:
-                """Stay silent for think_seconds. Like KoboldCpp, notice if Muse hangs up meanwhile."""
-                deadline = time.time() + backend.think_seconds
+            def _think(self, seconds: float | None = None) -> bool:
+                """Stay silent for a while. Like KoboldCpp, notice if Muse hangs up meanwhile."""
+                deadline = time.time() + (backend.think_seconds if seconds is None else seconds)
                 while time.time() < deadline:
                     readable, _, _ = select.select([self.connection], [], [], 0.02)
                     if readable:
@@ -87,6 +90,15 @@ class FakeBackend:
                     text = json.dumps(body.get("messages", body.get("prompt", "")))
                     value = backend.token_count_value or len(text) // 4
                     return self._json(200, {"value": value})
+                messages = body.get("messages") or [{}]
+                if "Don't write the reply yet" in str(messages[-1].get("content", "")):
+                    backend.plan_requests.append(body)
+                    if backend.plan_think_seconds and not self._think(backend.plan_think_seconds):
+                        return
+                    if backend.status != 200:
+                        return self._json(backend.status, json.loads(backend.error_body))
+                    return self._json(200, {"choices": [{"index": 0, "finish_reason": "stop",
+                                                         "message": {"role": "assistant", "content": backend.plan_reply}}]})
                 backend.requests.append(body)
                 if backend.think_seconds and not self._think():
                     return
@@ -196,6 +208,9 @@ def make_muse(tmp_path, backend):
                 "banned_phrases": str(ROOT / "prompts" / "banned_phrases.txt"),
                 "lorebooks_folder": str(tmp_path / "lorebooks"),
                 "chats_folder": str(tmp_path / "chats"),
+                "planner_prompt": str(ROOT / "prompts" / "planner.md"),
+                # Most tests look at the reply request alone; the planning tests switch this on.
+                "plan_scenes": False,
             },
         })
         settings = deep_merge(settings, overrides)

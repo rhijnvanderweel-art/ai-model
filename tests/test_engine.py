@@ -440,6 +440,176 @@ def test_refused_requests_are_logged_with_a_hint(make_muse, backend):
     assert backend.requests == []
 
 
+# ----------------------------------------------------------------------------- planning
+# Before writing, the model plans the reply privately; the plan is handed to it as a note.
+
+PLANNING = {"roleplay": {"plan_scenes": True}}
+
+
+def test_scenes_are_planned_before_the_reply(make_muse, backend):
+    muse = make_muse(**PLANNING)
+    resp, payload = muse.chat(janitor_body())
+    assert resp.status == 200
+    assert json.loads(payload)["choices"][0]["message"]["content"] == backend.reply  # the plan stays hidden
+    plan_req, reply_req = backend.plan_requests[0], backend.requests[0]
+    assert plan_req["max_tokens"] == 300 and plan_req["temperature"] == 0.6
+    assert plan_req["xtc_probability"] == 0 and plan_req["stream"] is False
+    assert plan_req["genkey"] != reply_req["genkey"]
+    planning_note = plan_req["messages"][-1]["content"]
+    assert "Don't write the reply yet" in planning_note and "[System note: Size the reply" not in planning_note
+    writing_note = reply_req["messages"][-1]["content"]
+    assert "[System note: Size the reply" in writing_note
+    assert writing_note.endswith("never show or mention it:\n" + backend.plan_reply + "]")
+    # Same prompt up to the notes, so KoboldCpp reuses its cache for the second pass.
+    assert plan_req["messages"][:-1] == reply_req["messages"][:-1]
+    assert writing_note.startswith(planning_note.split("[System note:")[0])
+    assert any("Planned the scene" in line for line in muse.logs)
+
+
+def test_streamed_replies_are_planned_too(make_muse, backend):
+    muse = make_muse(**PLANNING)
+    resp, payload = muse.chat(janitor_body(stream=True))
+    text, datas = read_sse(payload)
+    assert text == backend.reply and datas[-1] == "[DONE]"
+    assert len(backend.plan_requests) == 1 and backend.plan_reply in backend.requests[0]["messages"][-1]["content"]
+
+
+def test_no_plan_still_gets_a_reply(make_muse, backend):
+    backend.plan_reply = "  <plan> </plan> "
+    muse = make_muse(**PLANNING)
+    resp, payload = muse.chat(janitor_body())
+    assert json.loads(payload)["choices"][0]["message"]["content"] == backend.reply
+    assert "private plan" not in backend.requests[0]["messages"][-1]["content"]
+    assert any("without one" in line for line in muse.logs)
+
+
+def test_a_scene_written_instead_of_a_plan_is_not_fed_back(make_muse, backend):
+    """Roleplay models sometimes ignore the planning note and write the scene: don't reuse that."""
+    backend.plan_reply = '*Mara drops the tray.* "You came back," she whispers. *Her hands shake.*'
+    muse = make_muse(**PLANNING)
+    resp, payload = muse.chat(janitor_body())
+    assert json.loads(payload)["choices"][0]["message"]["content"] == backend.reply
+    assert "private plan" not in backend.requests[0]["messages"][-1]["content"]
+    assert any("wrote the scene instead of a plan" in line for line in muse.logs)
+    # A plan in markdown, with the planner's labels in bold, still counts.
+    backend.plan_reply = "**Just happened:** the door opened.\n**Spotlight:** Mara.\n**End on:** her look."
+    muse.chat(janitor_body())
+    assert "**Spotlight:** Mara." in backend.requests[-1]["messages"][-1]["content"]
+
+
+def test_planning_error_is_reported_and_nothing_is_written(make_muse, backend):
+    backend.status = 500
+    muse = make_muse(**PLANNING)
+    resp, payload = muse.chat(janitor_body())
+    assert resp.status == 500 and "model exploded" in json.loads(payload)["error"]["message"]
+    assert backend.requests == []
+
+
+def test_continue_requests_are_not_planned(make_muse, backend):
+    muse = make_muse(**PLANNING)
+    body = janitor_body()
+    body["messages"].append({"role": "assistant", "content": "*Mara looks up.*"})
+    resp, _ = muse.chat(body)
+    assert resp.status == 200 and backend.plan_requests == [] and len(backend.requests) == 1
+
+
+def test_planning_turned_off_writes_right_away(make_muse, backend):
+    muse = make_muse()
+    muse.chat(janitor_body())
+    assert backend.plan_requests == [] and "private plan" not in backend.requests[0]["messages"][-1]["content"]
+
+
+def test_slow_planning_keeps_the_line_alive(make_muse, backend):
+    backend.plan_think_seconds = 1.0
+    muse = make_muse(**PLANNING)
+    muse.engine.keepalive_seconds = 0.2
+    resp, payload, headers_at = _timed_chat(muse, janitor_body())
+    assert headers_at < 0.7 and payload.startswith(b" ")
+    assert json.loads(payload)["choices"][0]["message"]["content"] == backend.reply
+    resp, payload, headers_at = _timed_chat(muse, janitor_body(stream=True))
+    assert headers_at < 0.7 and b": keep-alive" in payload
+    assert read_sse(payload)[0] == backend.reply
+
+
+def test_hanging_up_while_planning_stops_the_model(make_muse, backend):
+    backend.plan_think_seconds = 10
+    muse = make_muse(**PLANNING)
+    muse.engine.keepalive_seconds = 0.1
+    body = json.dumps(janitor_body()).encode()
+    sock = socket.create_connection(("127.0.0.1", muse.port), timeout=5)
+    sock.sendall(
+        b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        + f"Authorization: Bearer {API_KEY}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+    )
+    assert sock.recv(4096).startswith(b"HTTP/1.1 200")
+    sock.close()
+    deadline = time.time() + 5
+    while not (backend.hangups and backend.aborts) and time.time() < deadline:
+        time.sleep(0.05)
+    assert backend.hangups == 1 and backend.requests == []
+    time.sleep(0.3)  # a second stop request would arrive by now
+    assert [a["genkey"] for a in backend.aborts] == [backend.plan_requests[0]["genkey"]]
+
+
+def test_hanging_up_after_the_plan_stops_the_reply(make_muse, backend):
+    backend.think_seconds = 10  # the plan comes quickly, the reply is slow
+    muse = make_muse(**PLANNING)
+    muse.engine.keepalive_seconds = 0.1
+    body = json.dumps(janitor_body()).encode()
+    sock = socket.create_connection(("127.0.0.1", muse.port), timeout=5)
+    sock.sendall(
+        b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        + f"Authorization: Bearer {API_KEY}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body
+    )
+    assert sock.recv(4096).startswith(b"HTTP/1.1 200")
+    deadline = time.time() + 5
+    while not backend.requests and time.time() < deadline:  # wait until the reply is being written
+        time.sleep(0.02)
+    sock.close()
+    deadline = time.time() + 5
+    while not (backend.hangups and backend.aborts) and time.time() < deadline:
+        time.sleep(0.05)
+    time.sleep(0.3)
+    assert backend.hangups == 1 and len(backend.plan_requests) == 1
+    assert [a["genkey"] for a in backend.aborts] == [backend.requests[0]["genkey"]]
+
+
+def test_room_is_left_for_the_plan(make_muse, backend):
+    long_chat = janitor_body()
+    long_chat["messages"] = long_chat["messages"][:2] + [
+        {"role": "user" if i % 2 == 0 else "assistant", "content": f"Line {i}. " + "rain on the tin roof " * 30}
+        for i in range(40)
+    ] + [{"role": "user", "content": "Final words."}]
+    without = make_muse(model={"context_size": 8192}).engine.prepare(long_chat)[1]["dropped"]
+    with_plan = make_muse(model={"context_size": 8192}, **PLANNING).engine.prepare(long_chat)[1]["dropped"]
+    assert with_plan > without
+
+
+# ----------------------------------------------------------------------------- settings
+
+
+def test_old_settings_files_get_new_defaults(tmp_path):
+    from engine.settings import is_outdated, load_settings
+
+    old = tmp_path / "settings.json"
+    old.write_text(json.dumps({
+        "sampler": {"xtc_probability": 0.3, "min_p": 0.07},
+        "roleplay": {"default_max_tokens": 1200},
+    }), encoding="utf-8")
+    assert is_outdated(old)
+    settings = load_settings(old)
+    assert settings["sampler"]["xtc_probability"] == 0.0  # an untouched old default moves on
+    assert settings["sampler"]["min_p"] == 0.07 and settings["roleplay"]["default_max_tokens"] == 1200
+    assert settings["roleplay"]["plan_scenes"] is True and settings["settings_version"] == 2
+
+    mine = tmp_path / "mine.json"
+    mine.write_text(json.dumps({"sampler": {"xtc_probability": 0.5}}), encoding="utf-8")
+    assert load_settings(mine)["sampler"]["xtc_probability"] == 0.5  # a value you chose stays
+    current = tmp_path / "current.json"
+    current.write_text(json.dumps({"settings_version": 2, "sampler": {"xtc_probability": 0.3}}), encoding="utf-8")
+    assert not is_outdated(current) and load_settings(current)["sampler"]["xtc_probability"] == 0.3
+
+
 # ----------------------------------------------------------------------------- lore + logging
 
 

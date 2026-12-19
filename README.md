@@ -8,9 +8,11 @@ one file and Muse:
 3. starts the model and gives you the three things Janitor AI asks for:
    a **model name**, a **proxy URL** and an **API key**.
 
-On top of the model, Muse adds its own roleplay engine. Characters stay in character and
-react the way *they* would, everyone in a scene gets to speak in their own voice, big moments
-get big, long replies (small talk stays short), and nobody talks like an assistant.
+On top of the model, Muse adds its own roleplay engine. Before each reply, the model quietly
+plans the scene: who is there, what just changed, and whose moment it is. Then it writes.
+Characters stay in character and react the way *they* would, everyone in a scene gets to
+speak in their own voice, what happens to *your* character comes first, big moments get big,
+long replies (small talk stays short), and nobody talks like an assistant.
 
 > **Honest note: what "your own AI" means here**
 >
@@ -42,11 +44,11 @@ Muse suggests a model for your card. You can always pick another one.
 
 | Your graphics card | Model Muse suggests | Download | Chat memory in Janitor |
 |---|---|---|---|
-| None, or 4-6 GB | Stheno 8B (Llama 3) | 4.6 GB | about 4,000 tokens |
-| 8 GB | Rocinante-X 12B, compact | 5.3 GB | about 8,000 tokens |
-| 10-12 GB | Rocinante-X 12B (Mistral Nemo) | 7.0 GB | about 12,000 tokens |
-| 16 GB | Cydonia 24B v4.3 (Mistral Small) | 11.9 GB | about 12,000 tokens |
-| 24 GB or more | Artemis 31B v1.2 (Gemma 4) | 16.0 GB | about 12,000 tokens |
+| None, or 4-6 GB | Stheno 8B (Llama 3) | 4.6 GB | about 3,000 tokens |
+| 8 GB | Rocinante-X 12B, compact | 5.3 GB | about 7,000 tokens |
+| 10-12 GB | Rocinante-X 12B (Mistral Nemo) | 7.0 GB | about 11,000 tokens |
+| 16 GB | Cydonia 24B v4.3 (Mistral Small) | 11.9 GB | about 11,000 tokens |
+| 24 GB or more | Artemis 31B v1.2 (Gemma 4) | 16.0 GB | about 11,000 tokens |
 
 Bigger models know more about shows and play characters with more nuance. "Chat memory" is
 how much of the conversation (plus the character card) the model can see at once:
@@ -126,6 +128,10 @@ Muse reads the pages through the wiki's official API and writes a lorebook to
 `lorebooks/<wiki name>.json`. It works with Fandom, wiki.gg, Wikipedia and other MediaWiki
 sites. Muse picks up new or changed lorebooks by itself, without a restart.
 
+**Included:** *Avatar: The Last Airbender* (focused on Book One: the main cast, the Moon and
+Ocean spirits, the Siege of the North, how bending works, and who shows up when) and a small
+Sherlock Holmes example.
+
 **Already have a lorebook?** SillyTavern World Info, chub.ai character books and NovelAI
 lorebooks work too: drop the `.json` file into the `lorebooks` folder.
 
@@ -144,6 +150,7 @@ These files are plain text. Open them with Notepad; changes apply from the next 
 | File | What it does |
 |---|---|
 | `prompts/director.md` | Muse's roleplay instructions: how characters think, feel and talk. |
+| `prompts/planner.md` | The private plan the model makes before each reply: what just happened, who is there, whose moment it is, the beats, the ending. |
 | `prompts/reminder.md` | A short reminder sent with every message, to keep long chats on track. |
 | `prompts/banned_phrases.txt` | Clichés the model may never write ("a shiver ran down her spine"...). Add your own pet peeves. |
 | `settings.json` | Everything else: the longest a reply may get, samplers, lorebook budget, saving chats for training. Restart Muse after changing it. |
@@ -152,6 +159,15 @@ These files are plain text. Open them with Notepad; changes apply from the next 
 deserves" in `prompts/director.md` decides that: change the paragraph counts there. Muse never
 lets a small "Max new tokens" in Janitor AI cut a big scene short; if a reply ever runs into
 Muse's own limit (900 tokens, about 650 words), the Muse window tells you how to raise it.
+
+**Replies too slow?** The private plan costs a little time before each reply (on a slow PC,
+roughly half a minute to a minute). For faster replies, set `"plan_scenes": false` in
+`settings.json`. The replies get a bit less careful.
+
+**XTC** (in `"sampler"`) is off by default. It makes wording less predictable, but on small and
+mid-size models it also swaps names and facts (a character who isn't in the story yet, a
+villain saying things they never would). With a 24B or bigger model you can try
+`"xtc_probability": 0.1`.
 
 Handy start options (add them after `START.bat` in a terminal, or after `./start.sh`):
 
@@ -243,6 +259,7 @@ Keep the token private: it controls your tunnel.
 Janitor AI --https--> Cloudflare tunnel --> Muse on your PC (127.0.0.1:5050) --> KoboldCpp --> the model
                                             checks the API key,
                                             adds the director, canon notes and reminder,
+                                            lets the model plan the scene privately,
                                             sets the samplers and phrase bans,
                                             streams the reply back (and keeps the
                                             connection alive while the model thinks)
@@ -252,7 +269,7 @@ Janitor AI --https--> Cloudflare tunnel --> Muse on your PC (127.0.0.1:5050) -->
 |---|---|
 | `engine/` | The roleplay engine: an OpenAI-compatible server that Janitor AI talks to. |
 | `launcher/` | Hardware detection, the model list, downloads, KoboldCpp and the tunnel. |
-| `prompts/` | The director prompt, the reminder and the banned phrases. |
+| `prompts/` | The director prompt, the planner, the reminder and the banned phrases. |
 | `lorebooks/` | Your lorebooks. |
 | `tools/import_wiki.py` | The fan-wiki to lorebook importer. |
 | `training/` | The optional fine-tuning kit (QLoRA, then export for KoboldCpp). |

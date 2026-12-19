@@ -42,6 +42,9 @@ KEEPALIVE_SECONDS = 15.0
 SSE_KEEPALIVE = b": keep-alive" + b" " * 2035 + b"\n\n"  # an SSE comment: chat apps ignore it
 JSON_KEEPALIVE = b" " * 2047 + b"\n"  # spaces before a JSON reply are still valid JSON
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_PLAN_TAGS = re.compile(r"</?\s*(?:plan|think|thinking|outline)\s*>", re.IGNORECASE)
+# A "Label:" at the start of a line in the planner prompt (one to four words), such as "Beats:".
+_PLAN_LABEL = re.compile(r"^[ \t]*(?:[-*\u2022]|\d+[.)])?[ \t]*([A-Za-z][A-Za-z']*(?: [A-Za-z']+){0,3})[ \t]*:", re.MULTILINE)
 _SENTENCE_END = re.compile(r"[.!?\u2026~][\"'\u201d\u2019*_)\]]*(?=\s|$)")
 
 
@@ -76,6 +79,29 @@ class TextFile:
         return self._text
 
 
+def clean_plan(text: str, limit: int = 2500) -> str:
+    """Tidy the model's private plan: drop tags and code fences, cap the length."""
+    text = _PLAN_TAGS.sub("", text or "").strip().strip("`").strip()
+    return text[:limit].rstrip()
+
+
+def plan_labels(planner: str) -> list[str]:
+    """The "Label:" lines of the planner prompt: the questions a real plan answers."""
+    return [m.group(1).lower() for m in _PLAN_LABEL.finditer(planner)]
+
+
+def looks_like_plan(plan: str, labels: list[str]) -> bool:
+    """False when the model wrote the scene itself instead of a plan (roleplay models sometimes do).
+
+    A plan answers at least two of the planner's labels. A planner without labels accepts anything.
+    """
+    if len(labels) < 2:
+        return bool(plan)
+    text = re.sub(r"[*_#]", "", plan.lower())
+    hits = sum(1 for label in set(labels) if re.search(re.escape(label) + r"\s*:", text))
+    return hits >= 2
+
+
 def trim_incomplete_sentence(text: str) -> str:
     """Cut a reply that hit the token limit back to its last finished sentence."""
     stripped = text.rstrip()
@@ -108,6 +134,7 @@ class Engine:
         rp = settings["roleplay"]
         self.director = TextFile(resolve_path(rp["director_prompt"], root))
         self.reminder = TextFile(resolve_path(rp["reminder"], root))
+        self.planner = TextFile(resolve_path(rp.get("planner_prompt"), root))
         self.banned = TextFile(resolve_path(rp["banned_phrases"], root))
         self.lore = LoreLibrary(resolve_path(rp["lorebooks_folder"], root), log=log)
         chats = resolve_path(rp["chats_folder"], root)
@@ -167,7 +194,15 @@ class Engine:
 
         director = self.director.get()
         reminder = self.reminder.get() if rp.get("use_reminder", True) else ""
-        budget = self.context_size - max_tokens - 64
+        planner = self.planner.get() if rp.get("plan_scenes") else ""
+        plan_tokens = max(32, int(rp.get("plan_max_tokens") or 300)) if planner else 0
+        # Leave room for the private plan: it sits in the prompt while the reply is written. (The
+        # planning instructions replace the reminder in the first pass; they only matter here if
+        # they're longer than the reminder plus the reply.)
+        plan_room = 0
+        if planner:
+            plan_room = plan_tokens + 40 + max(0, estimate_tokens(planner) - estimate_tokens(reminder) - max_tokens)
+        budget = self.context_size - max_tokens - 64 - plan_room
         final, stats = assemble(messages, director, reminder, lore_text, budget)
         if stats["prompt_tokens_estimate"] > budget * 0.75:
             exact = self.count_tokens_exact(final)
@@ -177,6 +212,17 @@ class Engine:
                     messages, director, reminder, lore_text, budget,
                     counter=lambda text: int(estimate_tokens(text) * ratio) + 1,
                 )
+
+        # The planning request: the same prompt (so KoboldCpp reuses its cache for the reply), with
+        # the planner's instructions in place of the reminder. Not for "continue" requests.
+        plan_messages = None
+        if planner and final and final[-1]["role"] == "user":
+            plan_messages = [dict(m) for m in final]
+            content = plan_messages[-1]["content"]
+            reminder_note = f"[System note: {reminder.strip()}]" if reminder.strip() else ""
+            if reminder_note and content.endswith(reminder_note):
+                content = content[: -len(reminder_note)].rstrip()
+            plan_messages[-1]["content"] = content + "\n\n[System note: " + planner.strip() + "]"
 
         payload = {k: v for k, v in body.items() if k not in ("messages", "max_completion_tokens")}
         payload["messages"] = final
@@ -199,8 +245,22 @@ class Engine:
             payload["genkey"] = genkey
             payload.setdefault("trim_stop", True)
 
+        plan_payload = None
+        if plan_messages:
+            plan_payload = dict(payload)
+            plan_payload.update(
+                messages=plan_messages, max_tokens=plan_tokens, stream=False,
+                temperature=float(rp.get("plan_temperature", 0.6)), xtc_probability=0,
+            )
+            plan_payload.pop("stream_options", None)
+            if genkey:
+                plan_payload["genkey"] = "MUSE" + uuid.uuid4().hex[:16].upper()
+
         info = {
             "genkey": genkey,
+            "plan_payload": plan_payload,
+            "plan_genkey": plan_payload.get("genkey") if plan_payload else None,
+            "plan_labels": plan_labels(planner) if plan_payload else [],
             "lore": [f"{entry.name}" for _, entry in selected],
             "messages_in": len(messages),
             "dropped": stats["dropped_messages"],
@@ -208,6 +268,15 @@ class Engine:
             "max_tokens": max_tokens,
         }
         return payload, info
+
+    @staticmethod
+    def apply_plan(payload: dict[str, Any], plan: str) -> None:
+        """Hand the model its own plan, as a note right before it writes the reply."""
+        note = "[Your private plan for this reply. Follow it, but never show or mention it:\n" + plan + "]"
+        for msg in reversed(payload["messages"]):
+            if msg["role"] == "user":
+                msg["content"] = msg["content"].rstrip() + "\n\n" + note
+                return
 
     # ------------------------------------------------------------------ backend calls
 
@@ -583,6 +652,11 @@ class MuseHandler(BaseHTTPRequestHandler):
 
         started = time.time()
         try:
+            if info.get("plan_payload"):
+                info["stage"] = "plan"
+                if not self._plan(payload, info, stream=bool(body.get("stream"))):
+                    return
+            info["stage"] = "write"
             if body.get("stream"):
                 reply = self._stream(payload, info)
             else:
@@ -593,7 +667,9 @@ class MuseHandler(BaseHTTPRequestHandler):
             return
         except CLIENT_GONE:
             info["client_gone"] = True
-            self.engine.abort(info.get("genkey"))
+            # Stop only what the model is busy with: the plan, or the reply itself. (KoboldCpp keeps
+            # one stop request for a queued job, so a second one would overwrite the first.)
+            self.engine.abort(info.get("plan_genkey") if info.get("stage") == "plan" else info.get("genkey"))
             reply = ""
         if reply is not None:
             self.engine.finish(body, info, reply, started)
@@ -611,6 +687,37 @@ class MuseHandler(BaseHTTPRequestHandler):
         self.engine.log(f"[{time.strftime('%H:%M:%S')}] ! The model server returned an error ({status}): {message[:300]}")
         self.report_error(status if status >= 400 else 502, f"The model server said: {message[:1000]}",
                           "backend_error", stream)
+
+    def _plan(self, payload: dict[str, Any], info: dict[str, Any], stream: bool) -> bool:
+        """Let the model plan the reply privately, then give it the plan.
+
+        Returns False if an error was already sent to Janitor AI (so there is nothing to write).
+        """
+        began = time.time()
+        call = BackendCall(self.engine, info["plan_payload"], stream=False)
+        try:
+            event = self.wait_for_model(call, stream)
+        finally:
+            call.close()
+        if event[0] == "error":
+            raise event[1]
+        _, status, _, data = event
+        if status != 200:
+            self._relay_backend_error(status, data, stream)
+            return False
+        try:
+            plan = clean_plan(json.loads(data)["choices"][0]["message"].get("content") or "")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            plan = ""
+        if plan and looks_like_plan(plan, info.get("plan_labels") or []):
+            self.engine.apply_plan(payload, plan)
+            info["planned"] = True
+            self.engine.log(f"  Planned the scene in {time.time() - began:.0f}s. Now writing it...")
+        elif plan:
+            self.engine.log("  ! The model wrote the scene instead of a plan, so it writes the reply without one.")
+        else:
+            self.engine.log("  ! The model didn't make a plan this time, so it writes the reply without one.")
+        return True
 
     def _complete(self, payload: dict[str, Any], info: dict[str, Any]) -> str | None:
         payload["stream"] = False

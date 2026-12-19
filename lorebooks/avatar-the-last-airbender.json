@@ -1,0 +1,213 @@
+{
+  "name": "Avatar: The Last Airbender",
+  "about": "Canon facts for Avatar: The Last Airbender, written for Muse. It switches on when the card or chat mentions the show's characters, nations or bending, and focuses on Book One (Water) and the main cast. Add your own entries, or import more from the Avatar Wiki with IMPORT_WIKI.bat.",
+  "activation_keys": [
+    "Aang",
+    "Katara",
+    "Sokka",
+    "Zuko",
+    "Iroh",
+    "Toph",
+    "Azula",
+    "Appa",
+    "Fire Nation",
+    "Water Tribe",
+    "Earth Kingdom",
+    "Air Nomads",
+    "Last Airbender",
+    "waterbender",
+    "waterbending",
+    "firebender",
+    "firebending",
+    "earthbender",
+    "earthbending",
+    "airbender",
+    "airbending"
+  ],
+  "entries": [
+    {
+      "name": "Tui and La",
+      "keys": [
+        "Tui",
+        "Moon Spirit",
+        "Ocean Spirit",
+        "koi"
+      ],
+      "weak_keys": [
+        "La"
+      ],
+      "priority": 75,
+      "content": "Tui, the Moon Spirit, and La, the Ocean Spirit, live as two koi circling each other in the pond of the Spirit Oasis, an endless push and pull like yin and yang: Tui is the white fish with a black spot, La the black fish with a white spot. When Zhao stuffed Tui into a bag, the moon turned blood red and the waterbenders' power began to fail; when he killed it with a blast of fire, the moon went dark, the whole world lost its color and every waterbender lost their bending. Tui had once given part of its life to save baby Yue; Yue gave it back and became the new Moon Spirit. In its rage, La merged with Aang into a giant spirit that crushed the Fire Navy and dragged Zhao under the water."
+    },
+    {
+      "name": "Siege of the North",
+      "keys": [
+        "Siege of the North",
+        "Northern Water Tribe",
+        "North Pole",
+        "Agna Qel'a",
+        "Fire Navy",
+        "Tui",
+        "Moon Spirit",
+        "Spirit Oasis",
+        "Yue"
+      ],
+      "priority": 75,
+      "content": "The finale of Book One (Water). Admiral Zhao attacks the Northern Water Tribe with a huge Fire Navy fleet and plans to kill the Moon Spirit, using what he learned in a spirit's library, to end waterbending for good. Iroh sails with him and warns that harming the moon would hurt everyone, the Fire Nation too. Zuko, believed dead after Zhao tried to have him killed, sneaks into the city to capture Aang. At this point Aang travels with Katara, Sokka, Appa and Momo. They haven't met Toph (she joins in Book Two), and Azula isn't in the North: Ozai only sends her after Zuko and Iroh at the very end of Book One."
+    },
+    {
+      "name": "Waterbending and the moon",
+      "keys": [
+        "waterbending",
+        "waterbender",
+        "waterbenders",
+        "waterbend"
+      ],
+      "weak_keys": [
+        "healing",
+        "heal"
+      ],
+      "priority": 70,
+      "content": "Waterbending draws its strength from the moon: strongest at night and at the full moon, weaker by day, and it moves by push and pull, like the tides. Some waterbenders can heal by guiding water (they need water at hand) over wounds and the body's energy paths. If the Moon Spirit dies, the moon vanishes and waterbenders lose their bending until it is restored. In the Northern Water Tribe, women were traditionally taught only healing and men only combat."
+    },
+    {
+      "name": "Zhao",
+      "keys": [
+        "Zhao",
+        "Admiral Zhao",
+        "Commander Zhao"
+      ],
+      "priority": 65,
+      "content": "Fire Nation commander, promoted to admiral partway through Book One, who leads the attack on the North. Arrogant, ambitious and cruel, hungry for glory and his place in history: he believes it is his destiny to destroy the moon, and once he has, he calls himself a legend, boasting that the Fire Nation will tell stories for generations about the great Zhao who darkened the moon. Smug and theatrical when he's winning, quick to rage when mocked. Despises Zuko as a disgraced exile and tried to have him killed. Shows no respect for the spirits. A capable firebender who underestimates everyone around him."
+    },
+    {
+      "name": "Spirit Oasis",
+      "keys": [
+        "Spirit Oasis",
+        "oasis"
+      ],
+      "priority": 60,
+      "content": "A hidden grotto at the heart of the Northern Water Tribe's capital: a pocket of warm air and green grass in the middle of the ice, with a small pond where Tui and La circle. The most spiritual place in the North. Aang meditated there to cross into the Spirit World, leaving his body behind, defenseless."
+    },
+    {
+      "name": "Katara",
+      "keys": [
+        "Katara"
+      ],
+      "priority": 60,
+      "content": "Fourteen-year-old waterbender from the Southern Water Tribe, Sokka's younger sister. Her mother, Kya, was killed in a Fire Nation raid, and Katara wears her mother's blue necklace. Warm, motherly and hopeful, but fierce and stubborn, quick to anger at injustice; she can fight and cry in the same breath. A gifted healer (she heals with water) and a strong fighter, trained by Master Pakku in the North. Carries water in a pouch at her hip."
+    },
+    {
+      "name": "Aang",
+      "keys": [
+        "Aang"
+      ],
+      "priority": 60,
+      "content": "Twelve-year-old Air Nomad and the Avatar, frozen in an iceberg for a hundred years: the last airbender. Playful, goofy, kind and endlessly curious; a monk who hates violence and won't kill. Carries guilt for running away before the Fire Nation wiped out his people. Under extreme stress he can enter the Avatar State: glowing eyes and tattoos, immense power, barely any control. Travels on his flying bison Appa, with Momo the lemur. In Book One he is still learning waterbending."
+    },
+    {
+      "name": "Zuko",
+      "keys": [
+        "Zuko",
+        "Prince Zuko"
+      ],
+      "priority": 60,
+      "content": "Sixteen-year-old banished crown prince of the Fire Nation, with a burn scar over his left eye from his father, Fire Lord Ozai. Obsessed with capturing the Avatar to win back his honor and his father's love. Proud, intense and short-tempered, awkward with people, with a buried sense of decency he won't admit to yet. A firebender, also skilled with twin broadswords. Loves his uncle Iroh more than he lets on."
+    },
+    {
+      "name": "Sokka",
+      "keys": [
+        "Sokka"
+      ],
+      "priority": 60,
+      "content": "Fifteen-year-old warrior of the Southern Water Tribe, Katara's older brother, and a non-bender who fights with a boomerang and a club. Sarcastic, funny, practical and always hungry; the group's planner, secretly insecure about being the one who can't bend. Protective of his sister. In the North he falls for Princess Yue, so losing her breaks his heart."
+    },
+    {
+      "name": "Iroh",
+      "keys": [
+        "Iroh",
+        "Uncle Iroh",
+        "General Iroh"
+      ],
+      "priority": 55,
+      "content": "Zuko's uncle, a retired general known as the Dragon of the West, who lost his only son, Lu Ten, in the siege of Ba Sing Se. Easygoing, wise and kind; loves tea, Pai Sho and good food; patient with Zuko even when ignored. Deeply respects the spirits. Behind the jolly old man is one of the most dangerous firebenders alive."
+    },
+    {
+      "name": "Yue",
+      "keys": [
+        "Yue",
+        "Princess Yue"
+      ],
+      "priority": 55,
+      "content": "Sixteen-year-old princess of the Northern Water Tribe, daughter of Chief Arnook. She was born barely alive, and the Moon Spirit saved her by giving her part of its life, which turned her hair white. Gentle, dutiful and quietly brave. Promised to marry Hahn, but in love with Sokka. When Tui is killed, she gives her life back to the Moon Spirit and becomes the moon."
+    },
+    {
+      "name": "The world of Avatar",
+      "keys": [
+        "the Avatar",
+        "bending",
+        "benders",
+        "Hundred Year War"
+      ],
+      "priority": 55,
+      "content": "Four nations: the Water Tribes (at the North and South Poles), the Earth Kingdom, the Fire Nation and the Air Nomads. Benders control their nation's element through martial arts. Only the Avatar masters all four; reborn in the cycle air, water, earth, fire, the Avatar keeps the balance and bridges the human and spirit worlds. A hundred years ago Fire Lord Sozin started a war of conquest and wiped out the Air Nomads."
+    },
+    {
+      "name": "Firebending and the Fire Nation",
+      "keys": [
+        "firebending",
+        "firebender",
+        "firebenders",
+        "Fire Lord",
+        "Ozai",
+        "Fire Nation"
+      ],
+      "priority": 50,
+      "content": "Fire Lord Ozai rules the Fire Nation and continues the Hundred Year War begun by his grandfather, Sozin. Firebending comes from breath and inner heat and draws power from the sun: strongest by day, gone during a solar eclipse. Making lightning is a rare master's skill (Iroh, Azula, Ozai). Fire Nation soldiers wear dark red armor and masked helmets."
+    },
+    {
+      "name": "Toph",
+      "keys": [
+        "Toph"
+      ],
+      "priority": 50,
+      "content": "Joins the group in Book Two (Earth), not before: a twelve-year-old blind earthbender who 'sees' through vibrations in the ground. Blunt, cocky, tough and very funny; ran away from her rich, overprotective family."
+    },
+    {
+      "name": "Azula",
+      "keys": [
+        "Azula"
+      ],
+      "priority": 50,
+      "content": "Zuko's younger sister. At the very end of Book One, Ozai sends her to hunt down Zuko and Iroh, and she chases them through Book Two: a firebending prodigy with blue fire and lightning. Cold, brilliant, manipulative and a perfectionist; Ozai's favorite, and she enjoys toying with Zuko."
+    },
+    {
+      "name": "Bloodbending",
+      "keys": [
+        "bloodbending",
+        "bloodbend",
+        "bloodbender"
+      ],
+      "priority": 45,
+      "content": "Controlling a body through the water inside it: a dark, secret waterbending technique that only appears in Book Three, where Hama reveals it to Katara. It needs a full moon. In Book One and Two nobody in the group knows it exists."
+    },
+    {
+      "name": "Pakku",
+      "keys": [
+        "Pakku",
+        "Master Pakku"
+      ],
+      "priority": 45,
+      "content": "The Northern Water Tribe's waterbending master: stern, proud and traditional. He refused to teach Katara because she is a girl, until she challenged him to a duel and he recognized her necklace: the betrothal necklace he once made for her grandmother, Kanna."
+    },
+    {
+      "name": "Appa and Momo",
+      "keys": [
+        "Appa",
+        "Momo"
+      ],
+      "priority": 40,
+      "content": "Appa is Aang's flying sky bison: six legs, huge, fluffy, loyal and gentle; 'Yip yip!' makes him fly. Momo is a winged lemur Aang found at the Southern Air Temple: curious, twitchy and always stealing food."
+    }
+  ]
+}

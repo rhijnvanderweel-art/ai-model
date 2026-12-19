@@ -37,7 +37,9 @@ sys.path.insert(0, str(ROOT))
 from engine import __version__  # noqa: E402
 from engine.prompting import estimate_tokens  # noqa: E402
 from engine.server import Engine, TextFile, start_server  # noqa: E402
-from engine.settings import SETTINGS_FILE, SettingsError, deep_merge, load_settings, resolve_path, save_settings  # noqa: E402
+from engine.settings import (  # noqa: E402
+    SETTINGS_FILE, SettingsError, deep_merge, is_outdated, load_settings, resolve_path, save_settings,
+)
 from launcher import catalog, hardware, koboldcpp  # noqa: E402
 from launcher.downloads import DownloadError, download, human_size  # noqa: E402
 from launcher.tunnel import Tunnel, TunnelFailed, ensure_cloudflared  # noqa: E402
@@ -197,11 +199,14 @@ def ensure_model_file(settings: dict) -> Path:
 
 def janitor_context(context: int, director_text: str, settings: dict) -> int:
     """The 'Context Size' to set in Janitor AI so everything fits the model's memory."""
+    rp = settings["roleplay"]
+    plan_room = int(rp.get("plan_max_tokens") or 300) + 40 if rp.get("plan_scenes") else 0
     overhead = (
         estimate_tokens(director_text)
-        + int(settings["roleplay"]["lore_budget_tokens"])
-        + int(settings["roleplay"]["default_max_tokens"])
+        + int(rp["lore_budget_tokens"])
+        + int(rp["default_max_tokens"])
         + 400
+        + plan_room  # the private plan sits in the prompt while the reply is written
     )
     return max(2048, (context - overhead) // 500 * 500)
 
@@ -300,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         say(red(f"  {exc}"))
         return 1
     first_run = not SETTINGS_FILE.exists()
-    dirty = first_run
+    dirty = first_run or is_outdated(SETTINGS_FILE)  # an older Muse's file gets today's options
 
     if not settings["server"].get("api_key") or args.new_key:
         settings["server"]["api_key"] = make_api_key()

@@ -67,7 +67,7 @@ def muse(kobold, tmp_path):
         "model": {"context_size": 2048},
         # These tests ask for tiny replies on purpose (CPU, tiny model): let that limit count.
         "roleplay": {"lorebooks_folder": str(tmp_path / "none"), "chats_folder": str(tmp_path / "chats"),
-                     "janitor_can_shorten_replies": True},
+                     "janitor_can_shorten_replies": True, "plan_scenes": False},
     })
     under_test = MuseUnderTest(settings, ROOT)
     yield under_test
@@ -134,3 +134,13 @@ def test_real_koboldcpp_slow_replies_keep_the_line_alive(muse):
     assert resp.status == 200
     text, datas = read_sse(payload)
     assert text and datas[-1] == "[DONE]"
+
+
+def test_real_koboldcpp_plans_then_writes(muse):
+    muse.engine.settings["roleplay"].update(plan_scenes=True, plan_max_tokens=40)
+    resp, payload = muse.chat(janitor_body("*I open the letter.*", max_tokens=24))
+    assert resp.status == 200 and json.loads(payload)["choices"][0]["message"]["content"]
+    resp, payload = muse.chat(janitor_body("*I read it twice.*", max_tokens=24, stream=True))
+    text, datas = read_sse(payload)
+    assert resp.status == 200 and datas[-1] == "[DONE]"
+    assert sum(("Planned the scene" in line or "without one" in line) for line in muse.logs) == 2

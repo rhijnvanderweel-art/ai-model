@@ -197,3 +197,18 @@ def test_format_lore():
     book = parse_lorebook({"entries": [{"keys": ["k"], "content": "c", "name": "N"}]}, "b")
     text = format_lore([(book, book.entries[0])])
     assert text.startswith("[Canon notes:") and text.endswith("\n- N: c]")
+
+
+def test_shipped_avatar_lorebook_fires_for_avatar_chats_only():
+    from conftest import ROOT
+
+    library = LoreLibrary(ROOT / "lorebooks", log=lambda *_: None)
+    chat = ["*Zhao reaches into the pond of the Spirit Oasis.*",
+            "Zhao, don't! *It's too late. Zhao killed Tui. Every waterbender freezes.*"]
+    names = [entry.name for _, entry in library.select("An Avatar roleplay.", chat, 4200)]
+    # The rules that matter most come first: the moon, the timeline (no Toph yet), waterbending.
+    assert names[:3] == ["Tui and La", "Siege of the North", "Waterbending and the moon"]
+    assert "Zhao" in names
+    assert all(n not in names for n in ("Toph", "Azula"))  # not mentioned, not pulled in
+    quiet = library.select("A cozy café romance.", ["She hands him a coffee. 'Fire away,' he says."], 4200)
+    assert [e.name for _, e in quiet] == []

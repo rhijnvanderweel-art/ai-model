@@ -279,6 +279,9 @@ def test_janitor_context_leaves_room():
     ctx = start.janitor_context(16384, "x" * 3500, DEFAULTS)
     assert ctx % 500 == 0 and 11000 <= ctx <= 14000
     assert start.janitor_context(4096, "x" * 3500, DEFAULTS) == 2048
+    # The private plan sits in the prompt while the reply is written, so it needs room too.
+    no_plan = {**DEFAULTS, "roleplay": {**DEFAULTS["roleplay"], "plan_scenes": False}}
+    assert start.janitor_context(16501, "x" * 3500, DEFAULTS) < start.janitor_context(16501, "x" * 3500, no_plan)
     assert start.make_api_key().startswith("muse-") and len(start.make_api_key()) > 30
 
 

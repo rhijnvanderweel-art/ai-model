@@ -14,8 +14,19 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 SETTINGS_FILE = ROOT / "settings.json"
+SETTINGS_VERSION = 2
+
+# Defaults that changed after people's settings.json files were written. A value still equal to
+# the old default was never touched by its owner, so it moves to the new default (once).
+CHANGED_DEFAULTS: dict[int, list[tuple[tuple[str, ...], Any, Any]]] = {
+    # XTC sometimes throws away the most likely words on purpose. That livens up prose, but it
+    # also swaps names and facts (the wrong character shows up, a villain says what they never
+    # would), so it's off by default now.
+    2: [(("sampler", "xtc_probability"), 0.3, 0.0)],
+}
 
 DEFAULTS: dict[str, Any] = {
+    "settings_version": SETTINGS_VERSION,
     "model": {
         # Filled in by start.py on the first run (or with --choose-model).
         "id": None,
@@ -78,6 +89,14 @@ DEFAULTS: dict[str, Any] = {
         "lore_budget_tokens": 1200,
         # How many recent messages are scanned for lorebook keywords.
         "lore_scan_depth": 6,
+        # Think before writing: the model first plans each reply in a few private lines (what
+        # just happened, who is here and in what state, who reacts how and in what order), then
+        # writes it. Better-ordered, more consistent replies for a little extra time (on a slow
+        # PC up to a minute). The plan is never shown in the chat. false = write right away.
+        "plan_scenes": True,
+        "planner_prompt": "prompts/planner.md",
+        "plan_max_tokens": 300,
+        "plan_temperature": 0.6,
         # Save your chats on this PC so you can train your own model on them later.
         "save_chats_for_training": False,
         "chats_folder": "data/chats",
@@ -95,8 +114,10 @@ DEFAULTS: dict[str, Any] = {
         "dry_base": 1.75,
         "dry_allowed_length": 2,
         "dry_sequence_breakers": ["\n", ":", "\"", "*"],
+        # XTC (off at 0): sometimes skips the likeliest words for more surprising prose, at the
+        # cost of accuracy. Try 0.1 / 0.3 with a big model if replies feel too predictable.
         "xtc_threshold": 0.1,
-        "xtc_probability": 0.3,
+        "xtc_probability": 0.0,
     },
     # true = always use the sampler values above, even when Janitor AI sends its own.
     "force_sampler": False,
@@ -118,6 +139,33 @@ class SettingsError(Exception):
     pass
 
 
+def upgrade(user: dict[str, Any]) -> dict[str, Any]:
+    """Move untouched old defaults in a settings.json from an older Muse to today's defaults."""
+    version = user.get("settings_version", 1)
+    version = version if isinstance(version, int) else 1
+    for target in sorted(CHANGED_DEFAULTS):
+        if version >= target:
+            continue
+        for path, old, new in CHANGED_DEFAULTS[target]:
+            node: Any = user
+            for key in path[:-1]:
+                node = node.get(key) if isinstance(node, dict) else None
+            if isinstance(node, dict) and path[-1] in node and node[path[-1]] == old:
+                node[path[-1]] = new
+    user["settings_version"] = max(version, SETTINGS_VERSION)
+    return user
+
+
+def is_outdated(path: Path = SETTINGS_FILE) -> bool:
+    """True if settings.json was written by an older Muse (and should be saved again)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("settings_version", 1) != SETTINGS_VERSION
+
+
 def load_settings(path: Path = SETTINGS_FILE) -> dict[str, Any]:
     """Load settings.json merged over the defaults. A missing file means all defaults."""
     if not path.exists():
@@ -132,7 +180,7 @@ def load_settings(path: Path = SETTINGS_FILE) -> dict[str, Any]:
         ) from exc
     if not isinstance(user, dict):
         raise SettingsError(f"{path.name} should contain a JSON object {{ ... }}.")
-    return deep_merge(DEFAULTS, user)
+    return deep_merge(DEFAULTS, upgrade(user))
 
 
 def save_settings(settings: dict[str, Any], path: Path = SETTINGS_FILE) -> None:
