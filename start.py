@@ -206,6 +206,16 @@ def janitor_context(context: int, director_text: str, settings: dict) -> int:
     return max(2048, (context - overhead) // 500 * 500)
 
 
+# Janitor AI has two Save buttons. Clicking only the bottom one keeps the old settings (it says
+# "Save or cancel proxy config first"), so Janitor keeps calling a link that no longer exists.
+SAVE_STEPS = (
+    "Then save it in Janitor AI, in this order:",
+    "  1. Scroll down inside that config box and click its own Save button.",
+    "  2. Make sure Muse is the active config.",
+    "  3. Click Save at the bottom, then refresh the page.",
+)
+
+
 def print_janitor_box(url: str, api_key: str, model_name: str, jan_ctx: int, local_only: bool) -> None:
     line = "=" * 74
     proxy = url.rstrip("/") + "/v1/chat/completions"
@@ -215,25 +225,33 @@ def print_janitor_box(url: str, api_key: str, model_name: str, jan_ctx: int, loc
     else:
         say(green("  MUSE IS READY  -  paste these three into Janitor AI"))
     say(green(line))
-    say("  In Janitor AI: open a chat > menu (top right) > API Settings > Proxy > Add Configuration")
+    say("  In Janitor AI: open a chat > menu (top right) > API Settings > Proxy.")
+    say("  Edit your Muse config (or click + New) and paste in:")
     say("")
     say(f"    Model name ..... {bold(model_name)}")
     say(f"    Proxy URL ...... {bold(cyan(proxy))}")
     say(f"    API Key ........ {bold(api_key)}")
     say("")
-    say("  Then in Generation Settings:")
+    for step in SAVE_STEPS:
+        say(f"  {step}")
+    say("")
+    say("  In Generation Settings:")
     say(f"    Temperature 0.9    Max new tokens 0 (the model decides the length)    Context size {jan_ctx}")
-    say("    Leave the custom prompt empty: Muse adds its own roleplay instructions.")
+    say("    Leave Thinking off and the custom prompt empty: Muse adds its own roleplay instructions.")
     say("")
     say(f"  (Also saved in {JANITOR_FILE.name}.) Keep this window open while you roleplay.")
     if not local_only:
-        say("  The link changes each time Muse starts: paste the new one into Janitor AI.")
+        say("  The link changes each time Muse starts: paste the new one into Janitor AI and save again.")
+        say("  To test the link, open it in your browser: it should say \"Muse is running\".")
     say("  Press Ctrl+C to stop Muse.")
     say(green(line) + "\n")
     JANITOR_FILE.write_text(
-        "Janitor AI > API Settings > Proxy > Add Configuration\n\n"
+        "Janitor AI > open a chat > menu (top right) > API Settings > Proxy.\n"
+        "Edit your Muse config (or click + New) and paste in:\n\n"
         f"Model name: {model_name}\nProxy URL:  {proxy}\nAPI Key:    {api_key}\n\n"
+        + "\n".join(SAVE_STEPS) + "\n\n"
         f"Generation settings: Temperature 0.9, Max new tokens 0, Context size {jan_ctx}\n"
+        "Leave Thinking off and the custom prompt empty.\n\n"
         f"(Written {time.strftime('%Y-%m-%d %H:%M')}. The proxy URL changes each time Muse starts.)\n",
         encoding="utf-8",
     )

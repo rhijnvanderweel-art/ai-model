@@ -520,14 +520,21 @@ class MuseHandler(BaseHTTPRequestHandler):
             self.send_json(200, {"object": "list", "data": [
                 {"id": name, "object": "model", "created": int(time.time()), "owned_by": "you"}
             ]})
-        elif path in ("", "/v1"):
+        elif path in ("", "/v1") or path.endswith("/chat/completions"):
+            # Someone opened the link in a browser: a handy test that the link works.
+            if self.command == "GET":
+                self.engine.log(f"[{time.strftime('%H:%M:%S')}] The link was just opened in a browser: it works!")
             url = html.escape(self.public_base_url() + "/v1/chat/completions")
             page = (
                 "<!doctype html><meta charset=utf-8><title>Muse is running</title>"
                 "<body style='font-family:system-ui;max-width:40em;margin:3em auto;line-height:1.6'>"
-                "<h1>Muse is running</h1><p>Your roleplay model is online. In Janitor AI, use this as "
+                "<h1>Muse is running &#10003;</h1><p>This link works! In Janitor AI, use this as "
                 f"the <b>Proxy URL</b>:</p><pre style='background:#eee;padding:1em'>{url}</pre>"
-                "<p>The <b>API key</b> is shown in the Muse window on your PC.</p></body>"
+                "<p>The <b>API key</b> is shown in the Muse window on your PC.</p>"
+                "<p><b>Janitor AI still shows an error?</b> It's probably still using an older link. In "
+                "API Settings &gt; Proxy, paste this link into your Muse config, click that config's own "
+                "<b>Save</b> button, make sure Muse is the active config, click <b>Save</b> at the bottom, "
+                "and refresh the page.</p></body>"
             )
             self._send_bytes(200, page.encode(), "text/html; charset=utf-8")
         else:

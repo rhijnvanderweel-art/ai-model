@@ -280,3 +280,18 @@ def test_janitor_context_leaves_room():
     assert ctx % 500 == 0 and 11000 <= ctx <= 14000
     assert start.janitor_context(4096, "x" * 3500, DEFAULTS) == 2048
     assert start.make_api_key().startswith("muse-") and len(start.make_api_key()) > 30
+
+
+def test_ready_box_explains_both_janitor_save_buttons(tmp_path, monkeypatch, capsys):
+    """Janitor AI keeps the old link unless the config's own Save button is clicked first."""
+    sys.path.insert(0, str(ROOT))
+    import start
+
+    monkeypatch.setattr(start, "JANITOR_FILE", tmp_path / "YOUR_JANITOR_SETTINGS.txt")
+    start.print_janitor_box("https://a-b-c.trycloudflare.com", "muse-key", "muse", 12000, local_only=False)
+    out = capsys.readouterr().out
+    saved = (tmp_path / "YOUR_JANITOR_SETTINGS.txt").read_text(encoding="utf-8")
+    for text in (out, saved):
+        assert "https://a-b-c.trycloudflare.com/v1/chat/completions" in text
+        assert "its own Save button" in text and "active config" in text and "refresh" in text
+    assert "Muse is running" in out

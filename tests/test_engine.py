@@ -85,6 +85,16 @@ def test_cors_preflight_and_info_routes(make_muse):
     assert b"/v1/chat/completions" in payload
 
 
+def test_opening_the_link_in_a_browser_shows_it_works(make_muse):
+    muse = make_muse()
+    resp, payload = muse.request("GET", "/v1/chat/completions")
+    assert resp.status == 200 and b"Muse is running" in payload
+    assert b"own <b>Save</b> button" in payload  # the fix for Janitor still using an old link
+    assert any("opened in a browser: it works" in line for line in muse.logs)
+    muse.request("GET", "/v1/models")
+    assert sum("opened in a browser" in line for line in muse.logs) == 1  # Janitor's checks stay quiet
+
+
 def test_lenient_paths(make_muse):
     muse = make_muse()
     for path in ("/v1/chat/completions", "/chat/completions", "/v1", "/v1/chat/completions/"):

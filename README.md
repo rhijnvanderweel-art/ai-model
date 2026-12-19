@@ -85,21 +85,27 @@ The same details are saved in `YOUR_JANITOR_SETTINGS.txt` in the Muse folder.
 ## Connect Janitor AI
 
 1. Open a chat with any character on Janitor AI.
-2. Open the menu (top right) > **API Settings** > **Proxy** > **Add Configuration**.
+2. Open the menu (top right) > **API Settings** > **Proxy**, and click **+ New** (on older
+   versions of the site: **Add Configuration**).
 3. Give it a name (for example "Muse") and paste in:
-   - **Model name:** `muse`
    - **Proxy URL:** the address from the green box (it ends in `/v1/chat/completions`)
-   - **API Key:** the key from the green box
+   - **API key:** the key from the green box
+   - **Model:** `muse`
 4. Leave **Thinking** off and the **custom prompt** empty: Muse adds its own roleplay
    instructions.
-5. Save, and refresh the page.
+5. Save it. Janitor AI has **two Save buttons**, so do this in order:
+   1. Scroll down **inside the config box** and click its own **Save** button. Until you do,
+      Janitor AI shows "Save or cancel proxy config first" and keeps the old settings.
+   2. Make sure **Muse** is the active configuration.
+   3. Click **Save** at the bottom, then refresh the page.
 6. In **Generation Settings**: Temperature **0.9**, Max new tokens **0** (the model decides
    how long each reply should be), Context size: **the number shown in the green box**.
 
 Say hi to your character. 🎭
 
-**The Proxy URL changes every time you start Muse**, so paste the new one into Janitor AI
-each time. The API key stays the same. Want a link that never changes? See
+**The Proxy URL changes every time you start Muse**, so each time, paste the new one into your
+Muse config and do step 5 again. The API key stays the same. To check that a link works, open
+it in your browser: it should say "Muse is running". Want a link that never changes? See
 [Permanent link](#permanent-link-optional).
 
 ---
@@ -199,9 +205,11 @@ Keep the token private: it controls your tunnel.
 - **Janitor AI says "A network error occurred, you may be rate limited or having connection
   issues"**: this isn't a real rate limit (Muse has no limits). It means a message didn't
   make it to Muse and back. Send a message and watch the Muse window:
-  - **Nothing shows up**: the message never reached Muse. Is the Muse window still open? Is
-    your Muse configuration the one selected in API Settings, with the *new* Proxy URL from
-    this start? Save, then refresh the page. Ad blockers, VPNs and DNS filters sometimes
+  - **Nothing shows up**: the message never reached Muse. Open the Proxy URL in your
+    browser. If it says "Muse is running", the link works and Janitor AI is still using an
+    older one: paste the new link into your Muse config and do all of step 5 of
+    [Connect Janitor AI](#connect-janitor-ai) (both Save buttons, then refresh). If the page
+    doesn't load, is the Muse window still open? Ad blockers, VPNs and DNS filters sometimes
     block `trycloudflare.com` links, so try without them.
   - **"Message received from Janitor AI" shows up, then the error**: the reply took too long
     for the connection. Since version 1.1 (the first line of the Muse window shows the
