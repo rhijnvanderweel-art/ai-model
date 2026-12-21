@@ -211,6 +211,14 @@ def janitor_context(context: int, director_text: str, settings: dict) -> int:
     return max(2048, (context - overhead) // 500 * 500)
 
 
+def janitor_temperature(settings: dict) -> float:
+    """The Temperature to set in Janitor AI: what suits the chosen model best."""
+    choice = catalog.by_key(settings["model"].get("id"))
+    if choice:
+        return choice.temperature
+    return float(settings["sampler"].get("temperature") or 0.9)
+
+
 # Janitor AI has two Save buttons. Clicking only the bottom one keeps the old settings (it says
 # "Save or cancel proxy config first"), so Janitor keeps calling a link that no longer exists.
 SAVE_STEPS = (
@@ -221,7 +229,8 @@ SAVE_STEPS = (
 )
 
 
-def print_janitor_box(url: str, api_key: str, model_name: str, jan_ctx: int, local_only: bool) -> None:
+def print_janitor_box(url: str, api_key: str, model_name: str, jan_ctx: int, local_only: bool,
+                      temperature: float = 0.9) -> None:
     line = "=" * 74
     proxy = url.rstrip("/") + "/v1/chat/completions"
     say("\n" + green(line))
@@ -241,7 +250,7 @@ def print_janitor_box(url: str, api_key: str, model_name: str, jan_ctx: int, loc
         say(f"  {step}")
     say("")
     say("  In Generation Settings:")
-    say(f"    Temperature 0.9    Max new tokens 0 (the model decides the length)    Context size {jan_ctx}")
+    say(f"    Temperature {temperature:g}    Max new tokens 0 (the model decides the length)    Context size {jan_ctx}")
     say("    Leave Thinking off and the custom prompt empty: Muse adds its own roleplay instructions.")
     say("")
     say(f"  (Also saved in {JANITOR_FILE.name}.) Keep this window open while you roleplay.")
@@ -255,7 +264,7 @@ def print_janitor_box(url: str, api_key: str, model_name: str, jan_ctx: int, loc
         "Edit your Muse config (or click + New) and paste in:\n\n"
         f"Model name: {model_name}\nProxy URL:  {proxy}\nAPI Key:    {api_key}\n\n"
         + "\n".join(SAVE_STEPS) + "\n\n"
-        f"Generation settings: Temperature 0.9, Max new tokens 0, Context size {jan_ctx}\n"
+        f"Generation settings: Temperature {temperature:g}, Max new tokens 0, Context size {jan_ctx}\n"
         "Leave Thinking off and the custom prompt empty.\n\n"
         f"(Written {time.strftime('%Y-%m-%d %H:%M')}. The proxy URL changes each time Muse starts.)\n",
         encoding="utf-8",
@@ -422,8 +431,9 @@ def main(argv: list[str] | None = None) -> int:
 
         director = TextFile(resolve_path(runtime["roleplay"]["director_prompt"])).get()
         jan_ctx = janitor_context(context, director, runtime)
+        jan_temp = janitor_temperature(runtime)
         print_janitor_box(public_url, runtime["server"]["api_key"], runtime["server"]["model_name"],
-                          jan_ctx, local_only=not tunnel_on)
+                          jan_ctx, local_only=not tunnel_on, temperature=jan_temp)
         say("  Waiting for Janitor AI... (each reply will be listed here)\n")
 
         if os.name != "nt":
@@ -453,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
                     engine.public_url = new_url
                     say(yellow("  The link changed! Update the Proxy URL in Janitor AI:"))
                     print_janitor_box(public_url, runtime["server"]["api_key"], runtime["server"]["model_name"],
-                                      jan_ctx, local_only=False)
+                                      jan_ctx, local_only=False, temperature=jan_temp)
     except KeyboardInterrupt:
         say("\n  Stopping Muse... see you next time!")
         return 0

@@ -87,7 +87,7 @@ def clean_plan(text: str, limit: int = 2500) -> str:
 
 def plan_labels(planner: str) -> list[str]:
     """The "Label:" lines of the planner prompt: the questions a real plan answers."""
-    return [m.group(1).lower() for m in _PLAN_LABEL.finditer(planner)]
+    return [m.group(1) for m in _PLAN_LABEL.finditer(planner)]
 
 
 def looks_like_plan(plan: str, labels: list[str]) -> bool:
@@ -98,8 +98,18 @@ def looks_like_plan(plan: str, labels: list[str]) -> bool:
     if len(labels) < 2:
         return bool(plan)
     text = re.sub(r"[*_#]", "", plan.lower())
-    hits = sum(1 for label in set(labels) if re.search(re.escape(label) + r"\s*:", text))
+    hits = sum(1 for label in {label.lower() for label in labels} if re.search(re.escape(label) + r"\s*:", text))
     return hits >= 2
+
+
+def finish_plan(prefill: str, continuation: str) -> str:
+    """Put the plan back together: Muse wrote its first label, the model wrote the rest."""
+    text = clean_plan(continuation)
+    if not text:
+        return ""
+    if not prefill or text.lower().lstrip("*_# ").startswith(prefill.lower()):
+        return text
+    return prefill + " " + text
 
 
 def trim_incomplete_sentence(text: str) -> str:
@@ -246,6 +256,12 @@ class Engine:
             payload.setdefault("trim_stop", True)
 
         plan_payload = None
+        labels = plan_labels(planner) if plan_messages else []
+        # KoboldCpp continues a started answer, so Muse writes the plan's first label itself: the
+        # model then fills in a plan instead of jumping straight into the scene.
+        prefill = labels[0] + ":" if labels and self.backend_type == "koboldcpp" else ""
+        if plan_messages and prefill:
+            plan_messages.append({"role": "assistant", "content": prefill})
         if plan_messages:
             plan_payload = dict(payload)
             plan_payload.update(
@@ -260,7 +276,8 @@ class Engine:
             "genkey": genkey,
             "plan_payload": plan_payload,
             "plan_genkey": plan_payload.get("genkey") if plan_payload else None,
-            "plan_labels": plan_labels(planner) if plan_payload else [],
+            "plan_labels": labels,
+            "plan_prefill": prefill,
             "lore": [f"{entry.name}" for _, entry in selected],
             "messages_in": len(messages),
             "dropped": stats["dropped_messages"],
@@ -272,7 +289,8 @@ class Engine:
     @staticmethod
     def apply_plan(payload: dict[str, Any], plan: str) -> None:
         """Hand the model its own plan, as a note right before it writes the reply."""
-        note = "[Your private plan for this reply. Follow it, but never show or mention it:\n" + plan + "]"
+        note = ("[Your private plan for this reply. Follow it beat by beat, in order, and write it so the reader "
+                "always knows what is happening. Never show or mention the plan:\n" + plan + "]")
         for msg in reversed(payload["messages"]):
             if msg["role"] == "user":
                 msg["content"] = msg["content"].rstrip() + "\n\n" + note
@@ -706,13 +724,16 @@ class MuseHandler(BaseHTTPRequestHandler):
             self._relay_backend_error(status, data, stream)
             return False
         try:
-            plan = clean_plan(json.loads(data)["choices"][0]["message"].get("content") or "")
+            content = json.loads(data)["choices"][0]["message"].get("content") or ""
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-            plan = ""
+            content = ""
+        plan = finish_plan(info.get("plan_prefill") or "", content)
         if plan and looks_like_plan(plan, info.get("plan_labels") or []):
             self.engine.apply_plan(payload, plan)
             info["planned"] = True
             self.engine.log(f"  Planned the scene in {time.time() - began:.0f}s. Now writing it...")
+            if self.engine.settings["roleplay"].get("show_plans"):
+                self.engine.log("\n".join("    | " + line for line in plan.splitlines() if line.strip()))
         elif plan:
             self.engine.log("  ! The model wrote the scene instead of a plan, so it writes the reply without one.")
         else:

@@ -132,7 +132,7 @@ def test_sampler_settings_are_added_but_janitor_values_win(make_muse, backend):
     sent = backend.requests[-1]
     assert sent["temperature"] == 1.1
     assert sent["max_tokens"] == 1500
-    assert sent["min_p"] == 0.05 and sent["dry_multiplier"] == 0.8
+    assert sent["min_p"] == 0.1 and sent["dry_multiplier"] == 0.8
     assert "shivers down" in sent["banned_tokens"]
     assert sent["genkey"].startswith("MUSE")
 
@@ -455,15 +455,34 @@ def test_scenes_are_planned_before_the_reply(make_muse, backend):
     assert plan_req["max_tokens"] == 300 and plan_req["temperature"] == 0.6
     assert plan_req["xtc_probability"] == 0 and plan_req["stream"] is False
     assert plan_req["genkey"] != reply_req["genkey"]
-    planning_note = plan_req["messages"][-1]["content"]
+    # Muse starts the plan itself, so the model fills in a plan instead of writing the scene.
+    assert plan_req["messages"][-1] == {"role": "assistant", "content": "Just happened:"}
+    planning_note = plan_req["messages"][-2]["content"]
     assert "Don't write the reply yet" in planning_note and "[System note: Size the reply" not in planning_note
     writing_note = reply_req["messages"][-1]["content"]
     assert "[System note: Size the reply" in writing_note
-    assert writing_note.endswith("never show or mention it:\n" + backend.plan_reply + "]")
+    # The model only wrote the rest of the plan; the writer gets all of it.
+    assert writing_note.endswith("Never show or mention the plan:\n" + backend.plan_reply + "]")
     # Same prompt up to the notes, so KoboldCpp reuses its cache for the second pass.
-    assert plan_req["messages"][:-1] == reply_req["messages"][:-1]
+    assert plan_req["messages"][:-2] == reply_req["messages"][:-1]
     assert writing_note.startswith(planning_note.split("[System note:")[0])
     assert any("Planned the scene" in line for line in muse.logs)
+    assert not any("| Just happened" in line for line in muse.logs)  # plans stay private by default
+
+
+def test_plans_can_be_shown_in_the_muse_window(make_muse, backend):
+    muse = make_muse(roleplay={"plan_scenes": True, "show_plans": True})
+    muse.chat(janitor_body())
+    shown = "\n".join(muse.logs)
+    assert "    | Just happened: the door opened." in shown and "    | End on: her look." in shown
+
+
+def test_other_servers_plan_without_a_started_answer(make_muse, backend):
+    """Only KoboldCpp is known to continue a started answer, so other servers just get the note."""
+    muse = make_muse(roleplay={"plan_scenes": True}, backend={"type": "openai"})
+    muse.chat(janitor_body())
+    assert backend.plan_requests[0]["messages"][-1]["role"] == "user"
+    assert backend.plan_reply in backend.requests[0]["messages"][-1]["content"]
 
 
 def test_streamed_replies_are_planned_too(make_muse, backend):
@@ -600,14 +619,21 @@ def test_old_settings_files_get_new_defaults(tmp_path):
     settings = load_settings(old)
     assert settings["sampler"]["xtc_probability"] == 0.0  # an untouched old default moves on
     assert settings["sampler"]["min_p"] == 0.07 and settings["roleplay"]["default_max_tokens"] == 1200
-    assert settings["roleplay"]["plan_scenes"] is True and settings["settings_version"] == 2
+    assert settings["roleplay"]["plan_scenes"] is True and settings["settings_version"] == 3
 
     mine = tmp_path / "mine.json"
     mine.write_text(json.dumps({"sampler": {"xtc_probability": 0.5}}), encoding="utf-8")
     assert load_settings(mine)["sampler"]["xtc_probability"] == 0.5  # a value you chose stays
+    # A file from Muse 1.2 (version 2) keeps its XTC choice, but its untouched min_p moves on.
+    v2 = tmp_path / "v2.json"
+    v2.write_text(json.dumps({"settings_version": 2, "sampler": {"xtc_probability": 0.3, "min_p": 0.05}}),
+                  encoding="utf-8")
+    assert is_outdated(v2)
+    upgraded = load_settings(v2)
+    assert upgraded["sampler"]["xtc_probability"] == 0.3 and upgraded["sampler"]["min_p"] == 0.1
     current = tmp_path / "current.json"
-    current.write_text(json.dumps({"settings_version": 2, "sampler": {"xtc_probability": 0.3}}), encoding="utf-8")
-    assert not is_outdated(current) and load_settings(current)["sampler"]["xtc_probability"] == 0.3
+    current.write_text(json.dumps({"settings_version": 3, "sampler": {"min_p": 0.05}}), encoding="utf-8")
+    assert not is_outdated(current) and load_settings(current)["sampler"]["min_p"] == 0.05
 
 
 # ----------------------------------------------------------------------------- lore + logging

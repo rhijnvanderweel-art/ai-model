@@ -8,6 +8,9 @@ Sizes are the exact file sizes on Hugging Face, so a download can be checked whe
 Each entry also names the original model it came from ("hf_base"): that's what
 training/train.py fine-tunes if you train your own version. The XL model has none:
 Muse's training kit doesn't support that model family (Gemma 4) yet.
+
+"temperature" is the Temperature to set in Janitor AI for that model. Mistral-based models
+(Nemo, Small) get muddled and invent things sooner when it runs hot, so they get a calmer one.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ class ModelChoice:
     context: int
     hf_base: str | None
     about: str
+    temperature: float = 0.9
 
     @property
     def url(self) -> str:
@@ -61,6 +65,7 @@ CATALOG: list[ModelChoice] = [
         context=12288,
         hf_base="TheDrummer/Rocinante-X-12B-v1",
         about="The 12B below, packed tighter to fit 8 GB cards: a bigger brain and longer memory than the 8B.",
+        temperature=0.8,
     ),
     ModelChoice(
         key="medium",
@@ -73,6 +78,7 @@ CATALOG: list[ModelChoice] = [
         context=16384,
         hf_base="TheDrummer/Rocinante-X-12B-v1",
         about="A 12B made for roleplay: warm, vivid writing and characters that feel alive.",
+        temperature=0.8,
     ),
     ModelChoice(
         key="large",
@@ -85,6 +91,7 @@ CATALOG: list[ModelChoice] = [
         context=16384,
         hf_base="TheDrummer/Cydonia-24B-v4.3",
         about="A big step up: knows far more about shows, brings up story details on its own, stays in character.",
+        temperature=0.75,
     ),
     ModelChoice(
         key="xl",

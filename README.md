@@ -100,8 +100,9 @@ The same details are saved in `YOUR_JANITOR_SETTINGS.txt` in the Muse folder.
       Janitor AI shows "Save or cancel proxy config first" and keeps the old settings.
    2. Make sure **Muse** is the active configuration.
    3. Click **Save** at the bottom, then refresh the page.
-6. In **Generation Settings**: Temperature **0.9**, Max new tokens **0** (the model decides
-   how long each reply should be), Context size: **the number shown in the green box**.
+6. In **Generation Settings**: Temperature and Context size: **the numbers shown in the green
+   box** (each model has its own best temperature, for example 0.75 for Cydonia 24B), and Max
+   new tokens **0** (the model decides how long each reply should be).
 
 Say hi to your character. 🎭
 
@@ -163,6 +164,10 @@ Muse's own limit (900 tokens, about 650 words), the Muse window tells you how to
 **Replies too slow?** The private plan costs a little time before each reply (on a slow PC,
 roughly half a minute to a minute). For faster replies, set `"plan_scenes": false` in
 `settings.json`. The replies get a bit less careful.
+
+**Curious what the model plans?** Set `"show_plans": true` in `settings.json` and every plan
+shows up in the Muse window (never in the chat): what just happened, who is where, what is
+now impossible, whose moment it is, the beats and the ending.
 
 **XTC** (in `"sampler"`) is off by default. It makes wording less predictable, but on small and
 mid-size models it also swaps names and facts (a character who isn't in the story yet, a

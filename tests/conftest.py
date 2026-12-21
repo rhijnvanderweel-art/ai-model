@@ -91,14 +91,18 @@ class FakeBackend:
                     value = backend.token_count_value or len(text) // 4
                     return self._json(200, {"value": value})
                 messages = body.get("messages") or [{}]
-                if "Don't write the reply yet" in str(messages[-1].get("content", "")):
+                if any("Don't write the reply yet" in str(m.get("content", "")) for m in messages):
                     backend.plan_requests.append(body)
                     if backend.plan_think_seconds and not self._think(backend.plan_think_seconds):
                         return
                     if backend.status != 200:
                         return self._json(backend.status, json.loads(backend.error_body))
+                    plan = backend.plan_reply
+                    started = str(messages[-1].get("content", "")) if messages[-1].get("role") == "assistant" else ""
+                    if started and plan.startswith(started):  # like KoboldCpp: only the rest of a started answer
+                        plan = plan[len(started):]
                     return self._json(200, {"choices": [{"index": 0, "finish_reason": "stop",
-                                                         "message": {"role": "assistant", "content": backend.plan_reply}}]})
+                                                         "message": {"role": "assistant", "content": plan}}]})
                 backend.requests.append(body)
                 if backend.think_seconds and not self._think():
                     return

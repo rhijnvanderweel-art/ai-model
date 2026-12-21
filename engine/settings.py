@@ -14,7 +14,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 SETTINGS_FILE = ROOT / "settings.json"
-SETTINGS_VERSION = 2
+SETTINGS_VERSION = 3
 
 # Defaults that changed after people's settings.json files were written. A value still equal to
 # the old default was never touched by its owner, so it moves to the new default (once).
@@ -23,6 +23,8 @@ CHANGED_DEFAULTS: dict[int, list[tuple[tuple[str, ...], Any, Any]]] = {
     # also swaps names and facts (the wrong character shows up, a villain says what they never
     # would), so it's off by default now.
     2: [(("sampler", "xtc_probability"), 0.3, 0.0)],
+    # A higher min_p drops the long tail of unlikely words: fewer invented facts and odd turns.
+    3: [(("sampler", "min_p"), 0.05, 0.1)],
 }
 
 DEFAULTS: dict[str, Any] = {
@@ -97,6 +99,8 @@ DEFAULTS: dict[str, Any] = {
         "planner_prompt": "prompts/planner.md",
         "plan_max_tokens": 300,
         "plan_temperature": 0.6,
+        # true = also print each plan in the Muse window (handy to see what the model is thinking).
+        "show_plans": False,
         # Save your chats on this PC so you can train your own model on them later.
         "save_chats_for_training": False,
         "chats_folder": "data/chats",
@@ -105,7 +109,9 @@ DEFAULTS: dict[str, Any] = {
         # Only used when Janitor AI does not send its own value (or force_sampler is true).
         "temperature": 0.9,
         # The settings below are not in Janitor AI's menu; Muse adds them for you.
-        "min_p": 0.05,
+        # Words less likely than this share of the likeliest word are never picked. Higher is
+        # steadier and more coherent; lower is more surprising.
+        "min_p": 0.1,
         "top_p": 1.0,
         "top_k": 0,
         "rep_pen": 1.03,

@@ -298,3 +298,26 @@ def test_ready_box_explains_both_janitor_save_buttons(tmp_path, monkeypatch, cap
         assert "https://a-b-c.trycloudflare.com/v1/chat/completions" in text
         assert "its own Save button" in text and "active config" in text and "refresh" in text
     assert "Muse is running" in out
+
+
+def test_each_model_gets_its_own_janitor_temperature(tmp_path, monkeypatch, capsys):
+    """Mistral-based models muddle facts when they run hot, so the green box says what suits each model."""
+    sys.path.insert(0, str(ROOT))
+    import copy
+
+    import start
+    from engine.settings import DEFAULTS
+
+    settings = copy.deepcopy(DEFAULTS)
+    settings["model"]["id"] = "large"
+    assert start.janitor_temperature(settings) == catalog.by_key("large").temperature == 0.75
+    settings["model"]["id"] = None  # a model of your own: the temperature from settings.json
+    assert start.janitor_temperature(settings) == DEFAULTS["sampler"]["temperature"]
+    assert all(0.5 <= model.temperature <= 1.2 for model in catalog.CATALOG)
+
+    monkeypatch.setattr(start, "JANITOR_FILE", tmp_path / "YOUR_JANITOR_SETTINGS.txt")
+    start.print_janitor_box("https://a-b-c.trycloudflare.com", "muse-key", "muse", 11000, local_only=False,
+                            temperature=0.75)
+    out = capsys.readouterr().out
+    saved = (tmp_path / "YOUR_JANITOR_SETTINGS.txt").read_text(encoding="utf-8")
+    assert "Temperature 0.75" in out and "Temperature 0.75" in saved and "Context size 11000" in out
