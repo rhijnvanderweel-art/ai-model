@@ -14,7 +14,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 SETTINGS_FILE = ROOT / "settings.json"
-SETTINGS_VERSION = 3
+SETTINGS_VERSION = 4
 
 # Defaults that changed after people's settings.json files were written. A value still equal to
 # the old default was never touched by its owner, so it moves to the new default (once).
@@ -25,6 +25,8 @@ CHANGED_DEFAULTS: dict[int, list[tuple[tuple[str, ...], Any, Any]]] = {
     2: [(("sampler", "xtc_probability"), 0.3, 0.0)],
     # A higher min_p drops the long tail of unlikely words: fewer invented facts and odd turns.
     3: [(("sampler", "min_p"), 0.05, 0.1)],
+    # The plan gained a "When and where" line (for time skips); big scenes need the extra room.
+    4: [(("roleplay", "plan_max_tokens"), 300, 340)],
 }
 
 DEFAULTS: dict[str, Any] = {
@@ -91,13 +93,16 @@ DEFAULTS: dict[str, Any] = {
         "lore_budget_tokens": 1200,
         # How many recent messages are scanned for lorebook keywords.
         "lore_scan_depth": 6,
+        # When your message skips ahead ("*Two weeks later.*", "The next morning, ..."), tell the
+        # model plainly that the old scene is over, so it starts at the new moment.
+        "notice_time_skips": True,
         # Think before writing: the model first plans each reply in a few private lines (what
         # just happened, who is here and in what state, who reacts how and in what order), then
         # writes it. Better-ordered, more consistent replies for a little extra time (on a slow
         # PC up to a minute). The plan is never shown in the chat. false = write right away.
         "plan_scenes": True,
         "planner_prompt": "prompts/planner.md",
-        "plan_max_tokens": 300,
+        "plan_max_tokens": 340,
         "plan_temperature": 0.6,
         # true = also print each plan in the Muse window (handy to see what the model is thinking).
         "show_plans": False,

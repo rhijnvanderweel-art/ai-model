@@ -9,9 +9,11 @@ from engine.prompting import (
     OPENING_PLACEHOLDER,
     assemble,
     clean_messages,
+    find_time_skip,
     fit_to_budget,
     flatten_content,
     normalize_turns,
+    time_skip_note,
 )
 from engine.server import trim_incomplete_sentence
 
@@ -212,3 +214,74 @@ def test_shipped_avatar_lorebook_fires_for_avatar_chats_only():
     assert all(n not in names for n in ("Toph", "Azula"))  # not mentioned, not pulled in
     quiet = library.select("A cozy café romance.", ["She hands him a coffee. 'Fire away,' he says."], 4200)
     assert [e.name for _, e in quiet] == []
+
+
+# ----------------------------------------------------------------------------- time skips
+
+
+def test_time_skips_in_the_users_narration_are_noticed():
+    found = {
+        "*Two weeks later.*": "Two weeks later",
+        "Two weeks later, Ray wakes up in the healing hut.": "Two weeks later",
+        "*The next morning, the camp is quiet.*": "The next morning",
+        "*A few days pass.*": "A few days pass",
+        "\u2014 THREE YEARS LATER \u2014": "THREE YEARS LATER",
+        "*After two weeks of travel, they reach Ba Sing Se.*": "After two weeks",
+        "*And then, about a month later, the letter arrives.*": "a month later",
+        "Ray nods. *Later that night, he can't sleep.*": "Later that night",
+        "*Time skip: a month.*": "Time skip: a month",
+        "(Time skip) Ray is back on his feet.": "Time skip",
+        "TWO WEEKS LATER\n*Ray limps into the tea shop.*": "TWO WEEKS LATER",  # a heading line
+        "## Two weeks later\n*Ray stretches.*": "Two weeks later",
+        "*The next few days pass in a blur.*": "The next few days pass",
+        "*Three weeks have gone by.*": "Three weeks have gone by",
+        "*Over the next few weeks, Ray trains with Katara.*": "the next few weeks",
+        "*By dawn, they reach the coast.*": "By dawn",
+        "*Days turned into weeks.*": "Days turned into weeks",
+        "(OOC: skip ahead two weeks) *Ray rests.*": "two weeks",
+        "*An hour later, the healers leave.*": "An hour later",
+    }
+    for text, skip in found.items():
+        assert find_time_skip(text) == skip, text
+
+
+def test_dialogue_and_plans_are_not_time_skips():
+    for text in (
+        "See you two weeks later! *She waves.*",  # spoken, outside the *narration*
+        "*She promises to return the next morning.*",  # not at the start of a sentence
+        '"The next morning we leave," she says.',
+        "The next morning I'll go to the market",  # no asterisks: could be speech, so it must stand alone
+        "*Ray nods.*\nTwo weeks later than planned, huh?\n*He grins.*",  # a spoken line, not a heading
+        "*Ray nods.* Let's skip the next day of training.",
+        "*For the next minute, nobody speaks.*",  # the scene goes on
+        "*Moments later, Zuko bursts in.*",
+        "*Time flies when you're having fun, Ray thinks.*",
+        "*Zhao killed Tui.*",
+    ):
+        assert find_time_skip(text) == "", text
+
+
+def test_a_short_hop_keeps_the_story_going_a_long_skip_ends_the_scene():
+    assert "the last scene is over" in time_skip_note("Two weeks later")
+    assert "the last scene is over" in time_skip_note("The next morning")
+    short = time_skip_note("An hour later")
+    assert "the last scene is over" not in short and "Don't continue the old moment" in short
+
+
+def test_a_time_skip_gets_its_own_note_before_the_reminder():
+    msgs = [
+        {"role": "system", "content": "Katara's card."},
+        {"role": "assistant", "content": "*Katara kneels beside you.*"},
+        {"role": "user", "content": "*Two weeks later.*"},
+    ]
+    final, stats = assemble(msgs, "Director.", "Remember the rules.", "[Canon notes: Tui.]", 4000)
+    latest = final[-1]["content"]
+    assert stats["time_skip"] == "Two weeks later"
+    assert latest.index("[Canon notes") < latest.index('[System note: Time skip ("Two weeks later")')
+    assert latest.index("Time skip") < latest.index("[System note: Remember the rules.]")
+    assert "the last scene is over" in latest and latest.endswith("[System note: Remember the rules.]")
+    # Turned off, or when the model continues its own reply: no note.
+    final, stats = assemble(msgs, "Director.", "Remember the rules.", "", 4000, time_skips=False)
+    assert "Time skip" not in final[-1]["content"] and stats["time_skip"] == ""
+    final, stats = assemble(msgs + [{"role": "assistant", "content": "*The healers"}], "D.", "R.", "", 4000)
+    assert all("Time skip" not in m["content"] for m in final) and stats["time_skip"] == ""

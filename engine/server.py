@@ -205,7 +205,7 @@ class Engine:
         director = self.director.get()
         reminder = self.reminder.get() if rp.get("use_reminder", True) else ""
         planner = self.planner.get() if rp.get("plan_scenes") else ""
-        plan_tokens = max(32, int(rp.get("plan_max_tokens") or 300)) if planner else 0
+        plan_tokens = max(32, int(rp.get("plan_max_tokens") or 340)) if planner else 0
         # Leave room for the private plan: it sits in the prompt while the reply is written. (The
         # planning instructions replace the reminder in the first pass; they only matter here if
         # they're longer than the reminder plus the reply.)
@@ -213,7 +213,8 @@ class Engine:
         if planner:
             plan_room = plan_tokens + 40 + max(0, estimate_tokens(planner) - estimate_tokens(reminder) - max_tokens)
         budget = self.context_size - max_tokens - 64 - plan_room
-        final, stats = assemble(messages, director, reminder, lore_text, budget)
+        time_skips = bool(rp.get("notice_time_skips", True))
+        final, stats = assemble(messages, director, reminder, lore_text, budget, time_skips=time_skips)
         if stats["prompt_tokens_estimate"] > budget * 0.75:
             exact = self.count_tokens_exact(final)
             if exact and exact > budget:
@@ -221,7 +222,10 @@ class Engine:
                 final, stats = assemble(
                     messages, director, reminder, lore_text, budget,
                     counter=lambda text: int(estimate_tokens(text) * ratio) + 1,
+                    time_skips=time_skips,
                 )
+        if stats.get("time_skip"):
+            self.log(f'  Time skip noticed ("{stats["time_skip"]}"): the reply starts at the new moment.')
 
         # The planning request: the same prompt (so KoboldCpp reuses its cache for the reply), with
         # the planner's instructions in place of the reminder. Not for "continue" requests.

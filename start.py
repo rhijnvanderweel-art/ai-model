@@ -200,7 +200,7 @@ def ensure_model_file(settings: dict) -> Path:
 def janitor_context(context: int, director_text: str, settings: dict) -> int:
     """The 'Context Size' to set in Janitor AI so everything fits the model's memory."""
     rp = settings["roleplay"]
-    plan_room = int(rp.get("plan_max_tokens") or 300) + 40 if rp.get("plan_scenes") else 0
+    plan_room = int(rp.get("plan_max_tokens") or 340) + 40 if rp.get("plan_scenes") else 0
     overhead = (
         estimate_tokens(director_text)
         + int(rp["lore_budget_tokens"])

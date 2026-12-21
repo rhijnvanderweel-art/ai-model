@@ -166,8 +166,15 @@ roughly half a minute to a minute). For faster replies, set `"plan_scenes": fals
 `settings.json`. The replies get a bit less careful.
 
 **Curious what the model plans?** Set `"show_plans": true` in `settings.json` and every plan
-shows up in the Muse window (never in the chat): what just happened, who is where, what is
-now impossible, whose moment it is, the beats and the ending.
+shows up in the Muse window (never in the chat): what just happened, when and where the reply
+takes place, who is where, what is now impossible, whose moment it is, the beats and the ending.
+
+**Time skips.** Start your narration with the jump, for example `*Two weeks later.*`,
+`*The next morning, ...*` or `*A few days pass.*`, and the story starts over at that moment
+instead of carrying on with the old scene. You can add where you are and who's there
+(`*Two weeks later, in Ba Sing Se...*`); if you don't, the model picks what fits the story. The
+Muse window says `Time skip noticed` when it spots one. Muse only looks at your narration, so a
+character saying "see you two weeks later" doesn't count.
 
 **XTC** (in `"sampler"`) is off by default. It makes wording less predictable, but on small and
 mid-size models it also swaps names and facts (a character who isn't in the story yet, a
@@ -263,7 +270,8 @@ Keep the token private: it controls your tunnel.
 ```
 Janitor AI --https--> Cloudflare tunnel --> Muse on your PC (127.0.0.1:5050) --> KoboldCpp --> the model
                                             checks the API key,
-                                            adds the director, canon notes and reminder,
+                                            adds the director, canon notes, reminder
+                                            (and a note when you skip ahead in time),
                                             lets the model plan the scene privately,
                                             sets the samplers and phrase bans,
                                             streams the reply back (and keeps the

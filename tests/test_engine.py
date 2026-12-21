@@ -452,7 +452,7 @@ def test_scenes_are_planned_before_the_reply(make_muse, backend):
     assert resp.status == 200
     assert json.loads(payload)["choices"][0]["message"]["content"] == backend.reply  # the plan stays hidden
     plan_req, reply_req = backend.plan_requests[0], backend.requests[0]
-    assert plan_req["max_tokens"] == 300 and plan_req["temperature"] == 0.6
+    assert plan_req["max_tokens"] == 340 and plan_req["temperature"] == 0.6
     assert plan_req["xtc_probability"] == 0 and plan_req["stream"] is False
     assert plan_req["genkey"] != reply_req["genkey"]
     # Muse starts the plan itself, so the model fills in a plan instead of writing the scene.
@@ -468,6 +468,20 @@ def test_scenes_are_planned_before_the_reply(make_muse, backend):
     assert writing_note.startswith(planning_note.split("[System note:")[0])
     assert any("Planned the scene" in line for line in muse.logs)
     assert not any("| Just happened" in line for line in muse.logs)  # plans stay private by default
+
+
+def test_time_skips_reach_the_plan_and_the_reply(make_muse, backend):
+    """'Two weeks later' must start a new scene, not continue the old one."""
+    muse = make_muse(**PLANNING)
+    muse.chat(janitor_body("*Two weeks later.*"))
+    planning_note = backend.plan_requests[0]["messages"][-2]["content"]
+    writing_note = backend.requests[0]["messages"][-1]["content"]
+    for note in (planning_note, writing_note):
+        assert '[System note: Time skip ("Two weeks later")' in note
+    assert "When and where:" in planning_note
+    assert any('Time skip noticed ("Two weeks later")' in line for line in muse.logs)
+    muse.chat(janitor_body("*I wipe the counter.* Slow day, huh?"))
+    assert "Time skip" not in backend.requests[-1]["messages"][-1]["content"]
 
 
 def test_plans_can_be_shown_in_the_muse_window(make_muse, backend):
@@ -619,7 +633,8 @@ def test_old_settings_files_get_new_defaults(tmp_path):
     settings = load_settings(old)
     assert settings["sampler"]["xtc_probability"] == 0.0  # an untouched old default moves on
     assert settings["sampler"]["min_p"] == 0.07 and settings["roleplay"]["default_max_tokens"] == 1200
-    assert settings["roleplay"]["plan_scenes"] is True and settings["settings_version"] == 3
+    assert settings["roleplay"]["plan_scenes"] is True and settings["settings_version"] == 4
+    assert settings["roleplay"]["notice_time_skips"] is True and settings["roleplay"]["plan_max_tokens"] == 340
 
     mine = tmp_path / "mine.json"
     mine.write_text(json.dumps({"sampler": {"xtc_probability": 0.5}}), encoding="utf-8")
@@ -631,9 +646,16 @@ def test_old_settings_files_get_new_defaults(tmp_path):
     assert is_outdated(v2)
     upgraded = load_settings(v2)
     assert upgraded["sampler"]["xtc_probability"] == 0.3 and upgraded["sampler"]["min_p"] == 0.1
+    # A file from Muse 1.3 (version 3): its untouched plan length grows for the new "When and where" line.
+    v3 = tmp_path / "v3.json"
+    v3.write_text(json.dumps({"settings_version": 3, "sampler": {"min_p": 0.05},
+                              "roleplay": {"plan_max_tokens": 300}}), encoding="utf-8")
+    assert is_outdated(v3)
+    upgraded = load_settings(v3)
+    assert upgraded["sampler"]["min_p"] == 0.05 and upgraded["roleplay"]["plan_max_tokens"] == 340
     current = tmp_path / "current.json"
-    current.write_text(json.dumps({"settings_version": 3, "sampler": {"min_p": 0.05}}), encoding="utf-8")
-    assert not is_outdated(current) and load_settings(current)["sampler"]["min_p"] == 0.05
+    current.write_text(json.dumps({"settings_version": 4, "roleplay": {"plan_max_tokens": 300}}), encoding="utf-8")
+    assert not is_outdated(current) and load_settings(current)["roleplay"]["plan_max_tokens"] == 300
 
 
 # ----------------------------------------------------------------------------- lore + logging

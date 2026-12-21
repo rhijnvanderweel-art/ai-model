@@ -6,7 +6,8 @@ What happens to every request:
   3. The chat is tidied up so that every chat template accepts it (some refuse a chat that
      starts with the character's greeting, or two messages in a row from the same side).
   4. Canon notes from the lorebooks and a short "stay in character" reminder are attached
-     to your latest message.
+     to your latest message. If that message skips ahead in time ("Two weeks later..."), a
+     note says so plainly, or the model tends to carry on with the old scene.
   5. If the chat is too long for the model's memory, the oldest messages are dropped, never
      the instructions or the character card.
 
@@ -17,6 +18,7 @@ reuse its cache instead of re-reading the whole chat before every reply.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 ROLE_ALIASES = {
@@ -104,19 +106,111 @@ def build_system_prompt(director: str, card_text: str) -> str:
     return "\n\n".join(parts)
 
 
-def attach_notes(chat: list[dict[str, str]], lore_text: str, reminder: str) -> None:
-    """Append canon notes and the reminder to the latest user message."""
+# Time skips. Muse looks for them at the start of a sentence in the user's narration (inside
+# *asterisks* if the message uses them, otherwise outside "quotes"), on a heading line of their
+# own ("TWO WEEKS LATER"), and in plain requests ("time skip", "skip ahead two weeks"). A line of
+# dialogue like "See you two weeks later!" doesn't count. When in doubt it stays quiet: a missed
+# skip still has the director's rules, but a wrong one would end a scene the user is still in.
+_TS_NUM = (r"(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|"
+           r"thirty|a\s+few|(?:a\s+)?couple(?:\s+of)?|few|several|many|some|\d+)")
+_TS_UNIT = r"(?:minutes?|hours?|days?|nights?|weeks?|months?|years?|decades?|centur(?:y|ies))"
+_TS_LONG_UNIT = r"(?:hours?|days?|nights?|weeks?|months?|years?|decades?|centur(?:y|ies))"
+_TS_PART = r"(?:morning|day|evening|night|afternoon|week|month|year|spring|summer|autumn|fall|winter)"
+_TS_SKIP = (
+    rf"(?:{_TS_NUM}\s+)?{_TS_UNIT}\s+later"
+    r"|(?:some|much|a\s+little)\s+time\s+later|a\s+while\s+later|after\s+a\s+while"
+    rf"|after\s+{_TS_NUM}\s+{_TS_UNIT}"
+    rf"|(?:after|over|during|in)\s+the\s+(?:next|following)\s+(?:{_TS_NUM}\s+)?{_TS_LONG_UNIT}"
+    rf"|(?:the\s+)?(?:(?:next|following)\s+)?(?:{_TS_NUM}\s+)?{_TS_UNIT}\s+(?:ha(?:ve|s|d)\s+)?"
+    r"(?:pass(?:es|ed)?|(?:go(?:es)?|gone|went|fl(?:y|ies|ew|own)|slip(?:s|ped)?)\s+by)"
+    rf"|{_TS_UNIT}\s+turn(?:s|ed)?\s+into\s+{_TS_UNIT}"
+    r"|time\s+pass(?:es|ed)"
+    rf"|(?:the\s+)?(?:next|following)\s+(?:{_TS_NUM}\s+{_TS_LONG_UNIT}|{_TS_PART})"
+    r"|later\s+(?:that|the\s+same)\s+(?:day|night|evening|morning|afternoon|week)"
+    r"|by\s+(?:the\s+next\s+)?(?:morning|dawn|daybreak|sunrise|nightfall|sundown)"
+)
+_TIME_SKIP = re.compile(
+    r"(?:(?:and|then|so|but)[,\s]+)*"
+    r"(?:(?:exactly|about|around|roughly|almost|nearly|barely|only|just|over|more\s+than|less\s+than)\s+)?"
+    rf"(?P<skip>{_TS_SKIP})\b",
+    re.IGNORECASE,
+)
+_TIME_SKIP_ASK = re.compile(
+    rf"\btime[\s-]?skip(?:s|ped)?\b(?:\s*[:(\u2013\u2014-]?\s*(?:of\s+)?{_TS_NUM}\s+{_TS_UNIT}\b)?"
+    r"|\b(?:fast[\s-]?forward(?:ing)?(?:\s+(?:to|by))?|skip(?:ping)?\s+(?:(?:ahead|forward)(?:\s+(?:to|by))?|to))\s+"
+    rf"(?P<target>(?:the\s+)?(?:next|following)\s+{_TS_PART}|{_TS_NUM}\s+{_TS_UNIT}(?:\s+later)?)\b",
+    re.IGNORECASE,
+)
+_AFTER_SKIP = re.compile(r"\s*(?:$|[,.;:!?\u2026\u2014\u2013)\]~*-])")
+_SENTENCES = re.compile(r"(?<=[.!?\u2026])\s+|\n+")
+_LEAD = "_~([{<#>\u2014\u2013- \t"
+
+
+def find_time_skip(text: str) -> str:
+    """The time skip the user narrated, such as "Two weeks later", or "" if there is none."""
+    if text.count("*") >= 2:
+        spans, marked = re.findall(r"\*+([^*]+)\*+", text), True
+        # Outside the *narration* is speech, except a heading on a line of its own: "TWO WEEKS LATER".
+        headings = re.sub(r"\*+[^*]+\*+", "\n", text).splitlines()
+    else:
+        spans, marked = [re.sub(r'"[^"]*"|\u201c[^\u201d]*\u201d', " ", text)], False
+        headings = []
+    for span in spans:
+        for sentence in _SENTENCES.split(span):
+            sentence = sentence.strip().lstrip(_LEAD).strip()
+            match = _TIME_SKIP.match(sentence)
+            # Without *asterisks* it could be dialogue, so it must stand on its own: "Two weeks later."
+            if match and (marked or _AFTER_SKIP.match(sentence, match.end())):
+                return match.group("skip")
+    for line in headings:
+        line = line.strip().lstrip(_LEAD)
+        match = _TIME_SKIP.match(line)
+        if match and not re.search(r"\w", line[match.end():]):
+            return match.group("skip")
+    ask = _TIME_SKIP_ASK.search(text)
+    if ask:
+        return (ask.group("target") or ask.group(0)).strip()
+    return ""
+
+
+def time_skip_note(skip: str) -> str:
+    """The note for a time skip. Minutes or hours later is a short hop; anything longer ends the scene."""
+    if re.search(r"\b(?:minutes?|hours?|while)\b", skip, re.IGNORECASE):
+        return (
+            f'[System note: Time skip ("{skip}"). The story jumps ahead to that moment. Open the reply there '
+            "and make clear in the first lines what changed in the meantime. Don't continue the old moment "
+            "or play out what happened in between.]"
+        )
+    return (
+        f'[System note: Time skip ("{skip}"). The story jumps ahead, and the last scene is over. Open the '
+        "reply at the new moment and make clear in the first lines when and where we are (if the user "
+        "didn't say where, pick what fits the story). Let the time that passed show: wounds healed or not, "
+        "travel, news, changed moods and plans. Don't continue or replay the old scene.]"
+    )
+
+
+def attach_notes(chat: list[dict[str, str]], lore_text: str, reminder: str, time_skips: bool = True) -> str:
+    """Append canon notes, a time-skip note and the reminder to the latest user message.
+
+    Returns the time skip it noticed in that message ("" if none).
+    """
     notes = []
     if lore_text.strip():
         notes.append(lore_text.strip())
+    skip = ""
+    if time_skips and chat and chat[-1]["role"] == "user":  # not when the model continues its own reply
+        skip = find_time_skip(chat[-1]["content"])
+        if skip:
+            notes.append(time_skip_note(skip))
     if reminder.strip():
         notes.append("[System note: " + reminder.strip() + "]")
     if not notes:
-        return
+        return skip
     for msg in reversed(chat):
         if msg["role"] == "user":
             msg["content"] = msg["content"].rstrip() + "\n\n" + "\n\n".join(notes)
-            return
+            break
+    return skip
 
 
 def estimate_tokens(text: str) -> int:
@@ -166,16 +260,18 @@ def assemble(
     lore_text: str,
     budget_tokens: int,
     counter: Callable[[str], int] = estimate_tokens,
-) -> tuple[list[dict[str, str]], dict[str, int]]:
+    time_skips: bool = True,
+) -> tuple[list[dict[str, str]], dict[str, Any]]:
     """Build the final message list for the model. Returns (messages, stats)."""
     cleaned = clean_messages(messages)
     card_text, chat = split_system(cleaned)
     chat = normalize_turns(chat)
-    attach_notes(chat, lore_text, reminder)
+    skip = attach_notes(chat, lore_text, reminder, time_skips)
     system_prompt = build_system_prompt(director, card_text)
     chat, dropped = fit_to_budget(system_prompt, chat, budget_tokens, counter)
     final = [{"role": "system", "content": system_prompt}] + chat
-    stats = {"dropped_messages": dropped, "prompt_tokens_estimate": conversation_tokens(final, counter)}
+    stats = {"dropped_messages": dropped, "prompt_tokens_estimate": conversation_tokens(final, counter),
+             "time_skip": skip}
     return final, stats
 
 

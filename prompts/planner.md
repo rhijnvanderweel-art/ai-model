@@ -10,7 +10,8 @@
 Don't write the reply yet. First plan it: a private outline that only you will see. Fill in each line below in a few words. No prose, no dialogue yet.
 
 Just happened: what the user's last message says happened, exactly as they wrote it, nothing added.
-Where things stand: everyone present, where they are and in what state (hurt, unconscious, armed, captured...). Only people who could really be here at this point in the story.
+When and where: the time and place of this reply. If the user skipped ahead or moved the story, it's the new time and place and the old scene is over: what changed in between?
+Where things stand: at that time and place, everyone present, where they are and in what state (hurt, unconscious, armed, captured...). Only people who could really be here at this point in the story.
 Now impossible: what nobody can do right now, because of what just happened or the world's rules (for example: someone unconscious can't talk; with the magic gone, nobody can cast or heal with it).
 Unexplained: what nobody here can know or explain yet. They may wonder, but nobody explains it.
 Size: everyday or big.
